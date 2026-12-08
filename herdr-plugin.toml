@@ -1,6 +1,6 @@
 id = "herdr-system-monitor"
 name = "System Monitor"
-version = "0.3.1"
+version = "0.3.2"
 min_herdr_version = "0.8.0"
 description = "Lightweight Linux system metrics in one Herdr workspace sidebar."
 platforms = ["linux"]

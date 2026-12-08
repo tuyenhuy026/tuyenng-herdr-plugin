@@ -55,6 +55,82 @@ class UnitTests(unittest.TestCase):
         self.assertIsNone(sysmon.net_rates((100, 200), (0, 1), 10))
         self.assertIsNone(sysmon.net_rates(None, (0, 1), 10))
 
+    def test_ping_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "config.toml"
+            self.assertFalse(sysmon.Config.load(p).ping_enabled)
+            p.write_text('ping_enabled = true\nping_target = "2606:4700:4700::1111"\n')
+            self.assertTrue(sysmon.Config.load(p).ping_enabled)
+            for bad in ('ping_enabled = 1', 'ping_target = "-f"', 'ping_target = "example.org"',
+                        'ping_timeout_seconds = 0', 'ping_interval_seconds = 1'):
+                p.write_text(bad)
+                with self.assertRaises(ValueError):
+                    sysmon.Config.load(p)
+
+    def test_ping_result_labels(self):
+        for code, output, expected in (
+            (0, "64 bytes: icmp_seq=1 ttl=55 time=23.42 ms", "P:23ms"),
+            (0, "64 bytes: time=0.82 ms", "P:0.8ms"),
+            (0, "64 bytes: time<1 ms", "P:<1ms"),
+            (1, "100% packet loss", "P:TO"),
+            (2, "permission denied", "P:N/A"),
+            (0, "unexpected output", "P:N/A"),
+        ):
+            self.assertEqual(sysmon.ping_label(code, output), expected)
+
+    def test_ping_optional_and_bounded(self):
+        from unittest.mock import Mock
+        child = Mock()
+        child.poll.side_effect = [None, 0]
+        child.communicate.return_value = ("time=23.42 ms", None)
+        probe = sysmon.PingProbe(sysmon.Config(ping_enabled=True))
+        with patch.object(sysmon.shutil, "which", return_value="/bin/ping"), \
+             patch.object(sysmon.subprocess, "Popen", return_value=child) as popen:
+            self.assertEqual(probe.sample(0), "P:...")
+            self.assertEqual(probe.sample(1), "P:...")
+            child.communicate.assert_not_called()
+            self.assertEqual(probe.sample(10), "P:23ms")
+            self.assertEqual(probe.sample(59), "P:23ms")
+            popen.assert_called_once()
+            self.assertEqual(popen.call_args.args[0], ["/bin/ping", "-n", "-c", "1", "-W", "2", "-w", "2", "--", "1.1.1.1"])
+            self.assertEqual(popen.call_args.kwargs["env"]["LC_ALL"], "C")
+            probe.sample(60)
+            self.assertEqual(popen.call_count, 2)
+        self.assertIsNone(sysmon.Sampler(sysmon.Config()).ping)
+        self.assertIsNone(sysmon.Sampler(sysmon.Config(ping_enabled=True, metrics=("cpu",))).ping)
+
+    def test_ping_missing_and_timeout_cleanup(self):
+        from unittest.mock import Mock
+        probe = sysmon.PingProbe(sysmon.Config(ping_enabled=True))
+        with patch.object(sysmon.shutil, "which", return_value=None):
+            self.assertEqual(probe.sample(0), "P:N/A")
+        child = Mock()
+        child.poll.return_value = None
+        with patch.object(sysmon.shutil, "which", return_value="/bin/ping"), \
+             patch.object(sysmon.subprocess, "Popen", return_value=child):
+            probe.sample(60)
+            self.assertEqual(probe.sample(64), "P:TO")
+            child.kill.assert_called_once()
+            child.communicate.assert_called_once_with(timeout=0.2)
+            self.assertIsNone(probe.process)
+
+    def test_ping_network_row_and_disabled(self):
+        cfg = sysmon.Config(ping_enabled=True, metrics=("net",), network_interface="eth0")
+        sampler = sysmon.Sampler(cfg)
+        with patch.object(sysmon, "read_interfaces", side_effect=[{"eth0": (10, 20)}, {"eth0": (1034, 2068)}]), \
+             patch.object(sampler.ping, "sample", return_value="P:23ms"), \
+             patch.object(sysmon.time, "monotonic", side_effect=[0.0, 1.0]):
+            first = sampler.sample()
+            second = sampler.sample()
+        self.assertIn("P:23ms", first["sys_net"])
+        self.assertEqual(second["sys_net"], "NET  \u21931K \u21912K/s  P:23ms")
+        self.assertLessEqual(len(second["sys_net"]), 32)
+        self.assertNotIn("sys_ping", sysmon.PUBLISH_KEYS)
+        sampler = sysmon.Sampler(sysmon.Config(ping_enabled=True, metrics=("net",), show_unavailable=False))
+        with patch.object(sampler.ping, "sample", return_value="P:N/A"), \
+             patch.object(sysmon, "read_interfaces", return_value={}):
+            self.assertNotIn("P:", sampler.sample()["sys_net"])
+
     def test_bars(self):
         self.assertEqual(sysmon.bar(50, 8), "\u2588" * 4 + "\u2591" * 4)
         self.assertEqual(len(sysmon.bar(200, 8)), 8)
@@ -86,6 +162,38 @@ class UnitTests(unittest.TestCase):
         self.assertIsNone(sysmon.temperature_meter("TCPU", None, 100, False))
         disk = SimpleNamespace(total=1007 * sysmon.GIB, used=59.5 * sysmon.GIB, free=900 * sysmon.GIB)
         self.assertEqual(sysmon.disk_text(disk), "DISK U:60G T:1007G A:900G")
+
+    def test_disk_location_auto_and_explicit(self):
+        with patch.object(sysmon, "is_wsl", return_value=True), \
+             patch.object(sysmon.os.path, "ismount", side_effect=lambda p: p == "/mnt/c"):
+            self.assertEqual(sysmon.disk_location("auto"), ("/mnt/c", "C:"))
+            self.assertEqual(sysmon.disk_location("/"), ("/", "WSL"))
+            self.assertEqual(sysmon.disk_location("/mnt/c/project"), ("/mnt/c/project", "C:"))
+            self.assertEqual(sysmon.disk_location("/mnt/d"), (None, "D:"))
+        with patch.object(sysmon, "is_wsl", return_value=True), \
+             patch.object(sysmon.os.path, "ismount", return_value=False):
+            self.assertEqual(sysmon.disk_location("auto"), ("/", "WSL"))
+            self.assertEqual(sysmon.disk_location("/mnt/c"), (None, "C:"))
+        with patch.object(sysmon, "is_wsl", return_value=False):
+            self.assertEqual(sysmon.disk_location("auto"), ("/", "/"))
+        self.assertEqual(sysmon.Config().disk_path, "auto")
+
+    def test_disk_wsl_host_capacity_and_missing_mount(self):
+        from types import SimpleNamespace
+        disk = SimpleNamespace(total=953 * sysmon.GIB, used=731 * sysmon.GIB, free=222 * sysmon.GIB)
+        with patch.object(sysmon, "is_wsl", return_value=True), \
+             patch.object(sysmon.os.path, "ismount", return_value=True), \
+             patch.object(sysmon.shutil, "disk_usage", return_value=disk) as usage:
+            values = sysmon.Sampler(sysmon.Config(metrics=("disk",))).sample()
+            usage.assert_called_once_with("/mnt/c")
+            self.assertEqual(values["sys_disk"], "DISK C: U:731G T:953G A:222G")
+            self.assertLessEqual(len(values["sys_disk"]), 32)
+        with patch.object(sysmon, "is_wsl", return_value=True), \
+             patch.object(sysmon.os.path, "ismount", return_value=False), \
+             patch.object(sysmon.shutil, "disk_usage") as usage:
+            values = sysmon.Sampler(sysmon.Config(metrics=("disk",), disk_path="/mnt/c")).sample()
+            usage.assert_not_called()
+            self.assertEqual(values["sys_disk"], "DISK C: N/A")
 
     def test_load_meter_normalized_and_saturated(self):
         for load, expected in ((0, 0), (4, 25), (8, 50), (16, 100), (24, 150)):

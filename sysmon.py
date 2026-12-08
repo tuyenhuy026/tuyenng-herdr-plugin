@@ -9,8 +9,10 @@ import dataclasses
 import datetime
 import fcntl
 import hashlib
+import ipaddress
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import signal
@@ -42,7 +44,11 @@ class Config:
     interval_seconds: int = 10
     workspace_label: str = "~"
     network_interface: str = "auto"
-    disk_path: str = "/"
+    ping_enabled: bool = False
+    ping_target: str = "1.1.1.1"
+    ping_interval_seconds: int = 60
+    ping_timeout_seconds: int = 2
+    disk_path: str = "auto"
     bar_width: int = 8
     clock_format: str = "%a %d %B %Y %H:%M"
     clock_style: str = "analog_calendar"
@@ -68,6 +74,7 @@ class Config:
             raise ValueError("Unknown configuration keys: " + ", ".join(sorted(unknown)))
         obj = cls(**values)
         for name, low, high in (("interval_seconds", 1, 300), ("bar_width", 0, 16),
+                                ("ping_interval_seconds", 10, 3600), ("ping_timeout_seconds", 1, 10),
                                 ("gpu_index", 0, 255), ("gpu_interval_seconds", 10, 600),
                                 ("temperature_interval_seconds", 10, 600),
                                 ("temperature_bar_max_c", 50, 150)):
@@ -80,6 +87,14 @@ class Config:
                 raise ValueError(f"{name} must be a nonempty string")
         if obj.clock_style not in ("analog_calendar", "digital"):
             raise ValueError("clock_style must be analog_calendar or digital")
+        if type(obj.ping_enabled) is not bool:
+            raise ValueError("ping_enabled must be a boolean")
+        if not isinstance(obj.ping_target, str):
+            raise ValueError("ping_target must be a literal IPv4 or IPv6 address")
+        try:
+            ipaddress.ip_address(obj.ping_target)
+        except ValueError as exc:
+            raise ValueError("ping_target must be a literal IPv4 or IPv6 address") from exc
         if type(obj.show_unavailable) is not bool:
             raise ValueError("show_unavailable must be a boolean")
         if not isinstance(obj.metrics, (list, tuple)) or any(
@@ -230,6 +245,82 @@ def speed(value):
     return f"{value / 1024:.0f}K"
 
 
+def ping_label(returncode, output):
+    if returncode == 1:
+        return "P:TO"  # no echo reply (including unreachable)
+    if returncode != 0:
+        return "P:N/A"
+    match = re.search(r"\btime([=<])([0-9]+(?:\.[0-9]+)?)\s*ms\b", output)
+    if not match:
+        return "P:N/A"
+    operator, value = match.groups()
+    ms = float(value)
+    if not math.isfinite(ms):
+        return "P:N/A"
+    if operator == "<":
+        return f"P:<{value}ms"
+    return f"P:{ms:.1f}ms" if ms < 10 else f"P:{ms:.0f}ms"
+
+
+class PingProbe:
+    """One short-lived ICMP child, no thread or blocking wait in sample()."""
+    def __init__(self, config):
+        self.config = config
+        self.process = None
+        self.next = float("-inf")
+        self.deadline = 0.0
+        self.value = "P:..."
+
+    def close(self):
+        process, self.process = self.process, None
+        if process is not None:
+            try:
+                if process.poll() is None:
+                    process.kill()
+                process.communicate(timeout=0.2)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            finally:
+                if process.stdout is not None:
+                    process.stdout.close()
+
+    def sample(self, now):
+        if self.process is not None:
+            code = self.process.poll()
+            if code is not None:
+                process, self.process = self.process, None
+                try:
+                    output, _ = process.communicate()
+                    self.value = ping_label(code, output)
+                except (OSError, subprocess.TimeoutExpired):
+                    self.value = "P:N/A"
+                finally:
+                    if process.stdout is not None:
+                        process.stdout.close()
+            elif now >= self.deadline:
+                # iputils enforces -w; this also prevents overlapping hung probes.
+                self.close()
+                self.value = "P:TO"
+        if self.process is None and now >= self.next:
+            cfg = self.config
+            self.next = now + cfg.ping_interval_seconds
+            self.deadline = now + cfg.ping_timeout_seconds + 1
+            binary = shutil.which("ping")
+            if binary is None:
+                self.value = "P:N/A"
+            else:
+                try:
+                    self.process = subprocess.Popen(
+                        [binary, "-n", "-c", "1", "-W", str(cfg.ping_timeout_seconds),
+                         "-w", str(cfg.ping_timeout_seconds), "--", cfg.ping_target],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                        text=True, encoding="utf-8", errors="replace", env=dict(os.environ, LC_ALL="C"),
+                    )
+                except OSError:
+                    self.value = "P:N/A"
+        return self.value
+
+
 # A 16x16 dot raster, encoded as 8x4 Unicode Braille characters. The
 # half-height terminal cell aspect ratio makes the clock face nearly circular.
 def analog_clock(when):
@@ -351,8 +442,27 @@ def human_size(value):
     return (f"{rounded:.1f}" if rounded < 10 else f"{rounded:.0f}") + "KMGTPE"[unit - 1]
 
 
-def disk_text(disk):
-    return f"DISK U:{human_size(disk.used)} T:{human_size(disk.total)} A:{human_size(disk.free)}"
+def is_wsl():
+    return "microsoft" in os.uname().release.lower() or bool(os.environ.get("WSL_DISTRO_NAME"))
+
+
+def disk_location(configured):
+    """Resolve the monitored filesystem, and never mistake an unmounted drive for C:."""
+    wsl = is_wsl()
+    path = configured
+    if path == "auto":
+        path = "/mnt/c" if wsl and os.path.ismount("/mnt/c") else "/"
+    drive = re.match(r"^/mnt/([a-zA-Z])(?:/|$)", path) if wsl else None
+    if drive:
+        label = drive.group(1).upper() + ":"
+        mount = "/mnt/" + drive.group(1)
+        return (path if os.path.ismount(mount) else None), label
+    return path, ("WSL" if wsl else "/") if path == "/" else "FS"
+
+
+def disk_text(disk, label=None):
+    prefix = "DISK " + label if label else "DISK"
+    return f"{prefix} U:{human_size(disk.used)} T:{human_size(disk.total)} A:{human_size(disk.free)}"
 
 
 def compact_bar(percent, width):
@@ -425,6 +535,11 @@ class Sampler:
         self.cpu_temp = None
         self.calendar_minute = None
         self.calendar_cache = []
+        self.ping = PingProbe(config) if config.ping_enabled and "net" in self.enabled else None
+
+    def close(self):
+        if self.ping is not None:
+            self.ping.close()
 
     def sample(self):
         now = time.monotonic()
@@ -475,11 +590,14 @@ class Sampler:
                 if "swap" in self.enabled:
                     swap_meter = meter("SWAP", "N/A")
         if "disk" in self.enabled:
+            path, label = disk_location(cfg.disk_path)
             try:
-                d = shutil.disk_usage(cfg.disk_path)
-                values["sys_disk"] = disk_text(d)
+                if path is not None:
+                    values["sys_disk"] = disk_text(shutil.disk_usage(path), label)
+                else:
+                    values["sys_disk"] = f"DISK {label} N/A"
             except OSError:
-                values["sys_disk"] = "DISK unavailable"
+                values["sys_disk"] = f"DISK {label} N/A"
         if "load" in self.enabled:
             load = os.getloadavg()
             values["sys_load"] = "LOAD " + " ".join(f"{x:.2f}" for x in load)
@@ -500,6 +618,10 @@ class Sampler:
             except (OSError, ValueError):
                 self.prev_net = None
                 values["sys_net"] = "NET  unavailable"
+        if self.ping is not None:
+            label = self.ping.sample(now)
+            if label != "P:N/A" or cfg.show_unavailable:
+                values["sys_net"] = (values["sys_net"] or "NET  \u2193-- \u2191--/s") + "  " + label
         if self.enabled.intersection(("gpu", "vram", "temp")) and now >= self.gpu_next:
             self.gpu = read_nvidia(cfg.gpu_index)
             self.gpu_next = now + cfg.gpu_interval_seconds
@@ -656,6 +778,7 @@ def status(state):
 
 
 def run(state, fd):
+    sampler = None
     target = None
     terminate = False
 
@@ -707,6 +830,8 @@ def run(state, fd):
         state.diagnostic(f"Monitor stopped: {type(exc).__name__}: {exc}")
         return 1
     finally:
+        if sampler is not None:
+            sampler.close()
         clear(state.socket, target)
         os.close(fd)
     return 0

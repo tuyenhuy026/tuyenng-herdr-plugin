@@ -3,7 +3,14 @@
 interval_seconds = 10
 workspace_label = "~"
 network_interface = "auto"
-disk_path = "/"
+# Optional ICMP latency. Requires the Linux ping command (iputils-ping).
+ping_enabled = false
+ping_target = "1.1.1.1"
+ping_interval_seconds = 60
+ping_timeout_seconds = 2
+# auto: Windows C: on WSL if mounted; otherwise Linux root.
+# Use "/" for WSL virtual disk, "/mnt/c" for Windows C: explicitly.
+disk_path = "auto"
 bar_width = 8
 clock_style = "analog_calendar" # or "digital"
 clock_format = "%a %d %B %Y %H:%M" # digital mode / legacy sys_clock token

@@ -1,0 +1,22 @@
+# Replace only [ui.sidebar.spaces] in the Herdr CLIENT configuration.
+# 16 rows (Herdr's maximum). Empty tokens are hidden in other workspaces.
+# A 34-column sidebar accommodates the 30-column clock/calendar.
+[ui.sidebar.spaces]
+rows = [
+  ["state_icon", "workspace"],
+  ["branch", "git_status"],
+  [{ token = "$sys_calendar_0", fg = "#CDD6F4", bold = true }],
+  [{ token = "$sys_calendar_1", fg = "#87A9EF" }],
+  [{ token = "$sys_calendar_2", fg = "#CDD6F4" }],
+  [{ token = "$sys_calendar_3", fg = "#CDD6F4" }],
+  [{ token = "$sys_calendar_4", fg = "#CDD6F4" }],
+  [{ token = "$sys_calendar_5", fg = "#CDD6F4" }],
+  [{ token = "$sys_calendar_6", fg = "#CDD6F4" }],
+  [{ token = "$sys_calendar_7", fg = "#CDD6F4" }],
+  [{ token = "$sys_cpu_gpu", fg = "#4DBD8D" }],
+  [{ token = "$sys_ram_vram", fg = "#87A9EF" }],
+  [{ token = "$sys_swap_load", fg = "#C8A4F6" }],
+  [{ token = "$sys_temp", fg = "#E8B54E" }],
+  [{ token = "$sys_disk", fg = "#C8A4F6" }],
+  [{ token = "$sys_net", fg = "#9298A6" }]
+]

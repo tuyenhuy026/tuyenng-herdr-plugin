@@ -1,0 +1,16 @@
+# Copy to the directory returned by:
+# herdr plugin config-dir herdr-system-monitor
+interval_seconds = 10
+workspace_label = "~"
+network_interface = "auto"
+disk_path = "/"
+bar_width = 8
+clock_style = "analog_calendar" # or "digital"
+clock_format = "%a %d %B %Y %H:%M" # digital mode / legacy sys_clock token
+# Only one NVIDIA GPU is sampled; select its nvidia-smi index.
+gpu_index = 0
+gpu_interval_seconds = 30
+temperature_interval_seconds = 30
+temperature_bar_max_c = 100 # display scale, not a hardware safety limit
+show_unavailable = true
+metrics = ["clock", "cpu", "ram", "swap", "disk", "load", "net", "gpu", "vram", "temp"]

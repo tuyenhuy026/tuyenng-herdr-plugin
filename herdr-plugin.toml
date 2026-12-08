@@ -1,0 +1,27 @@
+id = "herdr-system-monitor"
+name = "System Monitor"
+version = "0.3.1"
+min_herdr_version = "0.8.0"
+description = "Lightweight Linux system metrics in one Herdr workspace sidebar."
+platforms = ["linux"]
+
+[[startup]]
+command = ["python3", "-B", "sysmon.py", "startup"]
+
+[[actions]]
+id = "start"
+title = "Start System Monitor"
+contexts = ["global"]
+command = ["python3", "-B", "sysmon.py", "start"]
+
+[[actions]]
+id = "stop"
+title = "Stop System Monitor"
+contexts = ["global"]
+command = ["python3", "-B", "sysmon.py", "stop"]
+
+[[actions]]
+id = "status"
+title = "System Monitor Status"
+contexts = ["global"]
+command = ["python3", "-B", "sysmon.py", "status"]

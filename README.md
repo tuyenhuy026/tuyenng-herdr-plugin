@@ -1,4 +1,4 @@
-# Herdr System Monitor 0.3.2
+# Herdr System Monitor 0.3.3
 
 Lightweight Linux/WSL plugin, Python 3.11+ standard library (tomllib), Herdr 0.8+ with workspace metadata and plugin startup support. No pip, root, systemd, web server, or agent hooks.
 
@@ -27,6 +27,8 @@ Stop any previous sysmon foreground script or systemd service if running, to avo
 
 Stop the monitor and confirm status reports stopped before updating plugin files. For a linked checkout, run `git pull --ff-only` in that directory. For GitHub-installed plugins, use Herdr's plugin update mechanism. Start again. The v0.3.0 sidebar and plugin configurations are unchanged. L1 now displays its own bar relative to the number of logical CPUs visible to Linux, with numeric value `load/cpus`. The bar caps at 100% while the number can exceed CPU capacity. This is a load-average ratio, not CPU utilization. If CPU count is unavailable, show the raw L1 number without a bar. Version 0.3.2 adds opt-in ICMP ping and WSL-aware disk selection without changing the sidebar layout. Existing explicit disk_path settings are respected; change disk_path to "auto" (or "/mnt/c") to monitor Windows C:.
 
+Version 0.3.3 automatically hides unavailable CPU temperature (common in WSL) and expands the GPU temperature meter to up to twice bar_width, capped by the existing 32-column budget. No configuration or sidebar changes are required. When a CPU sensor is available, the paired temperature layout returns automatically. Other metrics retain their existing show_unavailable behavior.
+
 From 0.2.0, also replace the client's sidebar config with the new example and reload it, since row tokens changed.
 
 ## Optional config
@@ -42,7 +44,7 @@ Copy [config.example.toml](config.example.toml) to config.toml in the returned d
 - LOAD (L1): one-minute Linux load average divided by visible logical CPUs. The bar saturates at capacity but numeric load can exceed it; it includes uninterruptible I/O waits.
 - Disk: used, total and available capacity (U/T/A), from filesystem statistics, IEC units with upward rounding; not an exact clone of GNU df formatting edge cases. Default disk_path is auto: Windows C: (/mnt/c) when mounted on WSL, otherwise Linux root. Explicit / selects the WSL virtual filesystem. The disk row identifies C:, WSL, /, or FS. An explicitly selected, unmounted Windows drive reports N/A rather than misleading root filesystem capacity.
 - Network: RX/TX rates for the selected WSL interface, independent of load. Optional ping is disabled by default. Enable with ping_enabled = true; it sends one ICMP echo to ping_target (default 1.1.1.1) every 60s with a 2s timeout. The result is appended to NET as P:23ms (or P:TO for no reply, P:N/A if unavailable). Requires Linux iputils ping; no additional Python dependencies. Ping measures reachability/RTT to the selected IP, not API latency.
-- Missing GPU/temperature readings display N/A, not zero; show_unavailable can hide them. GPU index selects one NVIDIA GPU. Temperature scale is configurable, not a safety threshold.
+- Unavailable CPU temperature is hidden automatically. When only GPU temperature is displayed, it uses a wider `GPU TEMP` bar (up to twice bar_width within the sidebar budget). If CPU temperature is available, both temperature meters are shown as before. Other unavailable GPU/VRAM/temperature readings display N/A, not zero; show_unavailable can hide them. GPU index selects one NVIDIA GPU. Temperature scale is configurable, not a safety threshold.
 - Remove any metric from the metrics array to hide it.
 
 ## Enable ping and select disk
@@ -72,7 +74,7 @@ Stop sets a persistent pause flag respected by the startup hook. Start clears it
 ## Resources and hardware
 
 - CPU/RAM/swap/disk/load/network sampled every 10s; direct Unix-socket RPC once per sample, workspace lookup every 60s. No recurring Herdr CLI subprocess.
-- Clock/calendar generated only when minute changes. 16 configured sidebar rows and 15 metadata keys including legacy digital clock. CPU/GPU, RAM/VRAM, swap/L1 and CPU/GPU temperatures paired to fit.
+- Clock/calendar generated only when minute changes. 16 configured sidebar rows and 15 metadata keys including legacy digital clock. CPU/GPU, RAM/VRAM, swap/L1 and available CPU/GPU temperatures paired to fit; a missing CPU temperature is omitted.
 - NVIDIA GPU, VRAM and GPU temperature use one bounded nvidia-smi query every 30s (2s timeout). Fallback executable /usr/lib/wsl/lib/nvidia-smi. No CUDA initialization or driver installation.
 - CPU temperature reads only CPU-labelled sysfs sensors; highest available value. WSL may not expose Windows host sensors. No PowerShell or Windows helper. CPU/RAM represent WSL Linux; disk refers to the chosen filesystem.
 - Low CPU scheduling priority (nice +10), no growing logs/database. TTL removes old values after 30s by default. Actual overhead not measured on target WSL.

@@ -19,5 +19,7 @@ gpu_index = 0
 gpu_interval_seconds = 30
 temperature_interval_seconds = 30
 temperature_bar_max_c = 100 # display scale, not a hardware safety limit
+# Missing CPU temperature is always hidden; GPU temperature gets a wider bar.
+# Other unavailable metrics still respect this setting.
 show_unavailable = true
 metrics = ["clock", "cpu", "ram", "swap", "disk", "load", "net", "gpu", "vram", "temp"]

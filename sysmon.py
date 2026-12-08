@@ -644,10 +644,18 @@ class Sampler:
                 values["sys_vram"] = "VRAM N/A"
                 vram_meter = meter("VRAM", "N/A")
         if "temp" in self.enabled:
-            values["sys_temp"] = paired_meters(
-                temperature_meter("TCPU", self.cpu_temp, cfg.temperature_bar_max_c, cfg.show_unavailable),
-                temperature_meter("TGPU", gpu_temp, cfg.temperature_bar_max_c, cfg.show_unavailable),
-                cfg.bar_width)
+            # WSL often has no CPU sensor. Reclaim its space for GPU temperature
+            # without changing how other unavailable metrics are displayed.
+            if self.cpu_temp is None:
+                values["sys_temp"] = paired_meters(
+                    None, temperature_meter("GPU TEMP", gpu_temp, cfg.temperature_bar_max_c,
+                                            cfg.show_unavailable),
+                    cfg.bar_width * 2)
+            else:
+                values["sys_temp"] = paired_meters(
+                    temperature_meter("TCPU", self.cpu_temp, cfg.temperature_bar_max_c, False),
+                    temperature_meter("TGPU", gpu_temp, cfg.temperature_bar_max_c, cfg.show_unavailable),
+                    cfg.bar_width)
         values["sys_cpu_gpu"] = paired_meters(cpu_meter, gpu_meter, cfg.bar_width)
         values["sys_ram_vram"] = paired_meters(ram_meter, vram_meter, cfg.bar_width)
         values["sys_swap_load"] = paired_meters(swap_meter, load_meter, cfg.bar_width)

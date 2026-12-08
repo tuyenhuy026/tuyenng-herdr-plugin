@@ -296,7 +296,9 @@ class UnitTests(unittest.TestCase):
         self.assertIn("GPU ", values[-1]["sys_cpu_gpu"])
         self.assertTrue(values[-1]["sys_cpu_gpu"].endswith("23%"))
         self.assertIn("2.0/8G", values[-1]["sys_ram_vram"])
-        self.assertIn("TCPU N/A", values[-1]["sys_temp"])
+        self.assertNotIn("TCPU", values[-1]["sys_temp"])
+        self.assertTrue(values[-1]["sys_temp"].startswith("GPU TEMP "))
+        self.assertEqual(len(values[-1]["sys_temp"].split()[2]), 16)
         self.assertTrue(values[-1]["sys_temp"].endswith("57\u00b0C"))
         self.assertIn("\u2588", values[-1]["sys_temp"])
         with patch.object(sysmon, "read_nvidia", return_value=(None, None, None, None)), \
@@ -304,6 +306,52 @@ class UnitTests(unittest.TestCase):
             values = sysmon.Sampler(sysmon.Config(metrics=("gpu", "vram", "temp"),
                                     show_unavailable=False)).sample()
         self.assertTrue(all(v is None for v in values.values()))
+
+    def test_temperature_layout_tracks_sensor_availability(self):
+        sampler = sysmon.Sampler(sysmon.Config(metrics=("temp",)))
+        with patch.object(sysmon, "read_nvidia", return_value=(None, None, None, 33)), \
+             patch.object(sysmon, "read_cpu_temperature", side_effect=[None, 52, None]), \
+             patch.object(sysmon.time, "monotonic", side_effect=[0, 30, 60]):
+            first, second, third = [sampler.sample()["sys_temp"] for _ in range(3)]
+        self.assertEqual(first, "GPU TEMP " + sysmon.compact_bar(33, 16) + " 33\u00b0C")
+        self.assertEqual(third, first)
+        self.assertTrue(second.startswith("TCPU "))
+        self.assertIn("52\u00b0C", second)
+        self.assertIn("TGPU ", second)
+        self.assertTrue(second.endswith("33\u00b0C"))
+        self.assertLessEqual(max(map(len, (first, second, third))), 32)
+
+    def test_temperature_layout_respects_bar_width_and_missing_gpu(self):
+        for width in (0, 1, 8, 16):
+            with self.subTest(width=width), \
+                 patch.object(sysmon, "read_nvidia", return_value=(None, None, None, 33)), \
+                 patch.object(sysmon, "read_cpu_temperature", return_value=None):
+                row = sysmon.Sampler(sysmon.Config(metrics=("temp",), bar_width=width)).sample()["sys_temp"]
+                self.assertLessEqual(len(row), 32)
+                self.assertNotIn("TCPU", row)
+                self.assertTrue(row.endswith("33\u00b0C"))
+                if width == 0:
+                    self.assertEqual(row, "GPU TEMP 33\u00b0C")
+                else:
+                    self.assertEqual(len(row.split()[2]), min(width * 2, 18))
+        with patch.object(sysmon, "read_nvidia", return_value=(None, None, None, None)), \
+             patch.object(sysmon, "read_cpu_temperature", return_value=52):
+            row = sysmon.Sampler(sysmon.Config(metrics=("temp",))).sample()["sys_temp"]
+            self.assertTrue(row.startswith("TCPU "))
+            self.assertTrue(row.endswith("TGPU N/A"))
+            row = sysmon.Sampler(sysmon.Config(metrics=("temp",), show_unavailable=False)).sample()["sys_temp"]
+            self.assertNotIn("TGPU", row)
+
+    def test_temperature_layout_when_both_sensors_unavailable(self):
+        with patch.object(sysmon, "read_nvidia", return_value=(None, None, None, None)), \
+             patch.object(sysmon, "read_cpu_temperature", return_value=None):
+            row = sysmon.Sampler(sysmon.Config(metrics=("temp",))).sample()["sys_temp"]
+            self.assertEqual(row, "GPU TEMP N/A")
+            values = sysmon.Sampler(sysmon.Config(metrics=("temp",), show_unavailable=False)).sample()
+            self.assertIsNone(values["sys_temp"])
+            values = sysmon.Sampler(sysmon.Config(metrics=("gpu", "vram", "temp"))).sample()
+            self.assertEqual(values["sys_cpu_gpu"], "GPU N/A")
+            self.assertEqual(values["sys_ram_vram"], "VRAM N/A")
 
     def test_sidebar_limits(self):
         import tomllib

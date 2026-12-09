@@ -1,4 +1,4 @@
-# Herdr System Monitor & Developer Tools 0.4.1
+# Herdr System Monitor & Developer Tools 0.5.0
 
 Lightweight Linux/WSL plugin, Python 3.11+ standard library (tomllib), Herdr 0.8+ with workspace metadata and plugin startup support. No pip, root, systemd, web server, or agent hooks. Version 0.4.0 adds on-demand LazyGit and LazyVim without extra resident processes.
 
@@ -33,6 +33,8 @@ Version 0.4.0 adds four developer-tool actions; the plugin ID, system monitor se
 
 Version 0.4.1 fixes split-pane opening: Herdr requires target_pane_id without workspace_id for split panes, and workspace_id without target_pane_id/direction for dedicated tabs. Existing keybindings and configuration remain unchanged.
 
+Version 0.5.0 adds read-only per-workspace Git monitoring, enabled by default. Existing system metrics, plugin ID and DevTools shortcuts are unchanged. Replace **only** the `[ui.sidebar.spaces]` section with [sidebar.example.toml](sidebar.example.toml) to show the new tokens. The Git summary shares the first calendar row, so the layout stays within 16 rows and the home calendar is unchanged.
+
 From 0.2.0, also replace the client's sidebar config with the new example and reload it, since row tokens changed.
 
 ## Optional config
@@ -50,6 +52,48 @@ Copy [config.example.toml](config.example.toml) to config.toml in the returned d
 - Network: RX/TX rates for the selected WSL interface, independent of load. Optional ping is disabled by default. Enable with ping_enabled = true; it sends one ICMP echo to ping_target (default 1.1.1.1) every 60s with a 2s timeout. The result is appended to NET as P:23ms (or P:TO for no reply, P:N/A if unavailable). Requires Linux iputils ping; no additional Python dependencies. Ping measures reachability/RTT to the selected IP, not API latency.
 - Unavailable CPU temperature is hidden automatically. When only GPU temperature is displayed, it uses a wider `GPU TEMP` bar (up to twice bar_width within the sidebar budget). If CPU temperature is available, both temperature meters are shown as before. Other unavailable GPU/VRAM/temperature readings display N/A, not zero; show_unavailable can hide them. GPU index selects one NVIDIA GPU. Temperature scale is configurable, not a safety threshold.
 - Remove any metric from the metrics array to hide it.
+
+## Workspace Git Monitor (v0.5.0)
+
+The branch row displays colored ahead/behind counts from the local upstream ref; the next row displays the working-tree summary. Example:
+
+```text
+asr-inference
+  develop · ↑2 · ↓3
+  M:4 · S:2 · ?:1
+voice-engine
+  master
+  !:2 · No upstream
+voice-agent
+  master
+  ✓ Clean · Synced
+```
+
+| Token | Meaning |
+| --- | --- |
+| M:n | Tracked paths with unstaged changes |
+| S:n | Paths with staged changes |
+| ?:n | Individual untracked files (ignored files excluded) |
+| !:n | Unmerged/conflicting paths |
+| ↑n / ↓n | Commits ahead of / behind the locally known upstream |
+| ✓ Clean | No staged, unstaged, untracked or conflicting changes |
+| Synced | Clean and equal to the locally known upstream |
+| No commits | HEAD has no initial commit |
+| No upstream | No configured/resolved tracking branch |
+| Detached / Upstream N/A | Detached HEAD or upstream comparison unavailable |
+| Git N/A / Multiple repos | Known checkout cannot be scanned, or no unique repo can be selected |
+
+A partially staged file can contribute to both M and S. Renames count as one path. Zero counters are omitted. Conflict paths are counted separately from M/S. Herdr may truncate long rows at narrow sidebar widths.
+
+```toml
+git_status_enabled = true
+git_status_interval_seconds = 15
+git_status_timeout_seconds = 3
+```
+
+These are optional top-level settings in the plugin config (not the Herdr client config). They take effect on the next monitor start. A single worker thread in the existing daemon scans only open workspaces, excludes the configured home workspace, uses Herdr checkout paths when present, and otherwise resolves a unique Git root from the active tab or workspace panes. It deduplicates scans by checkout root, not shared .git directory (distinct worktrees have different working trees). Git calls are sequential and bounded by a per-command timeout, with no overlapping scans. A new cycle starts 15s after the previous one completes by default. Git metadata uses its own source and TTL (45s by default), so stale results expire if monitoring stops. No extra process runs persistently.
+
+Git status is read-only (optional index locks and lazy-fetch disabled, no background fetch, pull, merge, rebase or push). Ahead/behind and Synced are based on locally known remote-tracking refs; run fetch manually or use LazyGit's fetch to learn about remote commits. Git output contains no file names in the sidebar. Disable with git_status_enabled = false; to keep native ahead/behind display when disabled, restore the second sidebar row to ["branch", "git_status"]. The updated layout uses custom ahead/behind tokens instead of the native token to avoid duplicate counters and show data even for grouped worktrees.
 
 ## Enable ping and select disk
 
@@ -103,6 +147,7 @@ Stop sets a persistent pause flag respected by the startup hook. Start clears it
 ## Resources and hardware
 
 - CPU/RAM/swap/disk/load/network sampled every 10s; direct Unix-socket RPC once per sample, workspace lookup every 60s. No recurring Herdr CLI subprocess.
+- Git monitor: one worker thread, no extra daemon or network polling. One status command per distinct checkout per cycle; root resolution and metadata RPCs are separate from hardware sampling. Real WSL CPU and I/O overhead have not been benchmarked.
 - Clock/calendar generated only when minute changes. 16 configured sidebar rows and 15 metadata keys including legacy digital clock. CPU/GPU, RAM/VRAM, swap/L1 and available CPU/GPU temperatures paired to fit; a missing CPU temperature is omitted.
 - NVIDIA GPU, VRAM and GPU temperature use one bounded nvidia-smi query every 30s (2s timeout). Fallback executable /usr/lib/wsl/lib/nvidia-smi. No CUDA initialization or driver installation.
 - CPU temperature reads only CPU-labelled sysfs sensors; highest available value. WSL may not expose Windows host sensors. No PowerShell or Windows helper. CPU/RAM represent WSL Linux; disk refers to the chosen filesystem.
@@ -114,4 +159,4 @@ Stop sets a persistent pause flag respected by the startup hook. Start clears it
 python3 -m unittest discover -s tests -v
 ```
 
-Tests use a simulated Herdr Unix socket, fake NVIDIA data, fake sensor files, simulated WSL mount selection and mocked ICMP probe results; live WSL/Herdr hardware and actual network RTT are not tested. Developer tools tests cover real temporary Git repositories/worktrees and mocked pane RPCs/Neovim quit requests; the live Herdr UI and real Neovim remote quit still require smoke testing.
+Tests use a simulated Herdr Unix socket, fake NVIDIA data, fake sensor files, simulated WSL mount selection and mocked ICMP probe results; live WSL/Herdr hardware and actual network RTT are not tested. Developer tools tests cover real temporary Git repositories/worktrees and mocked pane RPCs/Neovim quit requests; the live Herdr UI and real Neovim remote quit still require smoke testing. Git monitor tests use real temporary repositories (including a local bare remote, staged/unstaged changes, conflicts and worktrees) and simulated metadata RPCs.

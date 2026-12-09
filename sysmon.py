@@ -22,6 +22,8 @@ import sys
 import time
 import tomllib
 
+from gitmon import GitMonitor
+
 METRICS = ("clock", "cpu", "ram", "swap", "disk", "load", "net", "gpu", "vram", "temp")
 CALENDAR_KEYS = tuple(f"sys_calendar_{i}" for i in range(8))
 KEYS = tuple("sys_" + m for m in METRICS) + CALENDAR_KEYS + (
@@ -57,6 +59,9 @@ class Config:
     temperature_interval_seconds: int = 30
     temperature_bar_max_c: int = 100
     show_unavailable: bool = True
+    git_status_enabled: bool = True
+    git_status_interval_seconds: int = 15
+    git_status_timeout_seconds: int = 3
     metrics: tuple = METRICS
 
     @property
@@ -77,7 +82,9 @@ class Config:
                                 ("ping_interval_seconds", 10, 3600), ("ping_timeout_seconds", 1, 10),
                                 ("gpu_index", 0, 255), ("gpu_interval_seconds", 10, 600),
                                 ("temperature_interval_seconds", 10, 600),
-                                ("temperature_bar_max_c", 50, 150)):
+                                ("temperature_bar_max_c", 50, 150),
+                                ("git_status_interval_seconds", 5, 600),
+                                ("git_status_timeout_seconds", 1, 10)):
             v = getattr(obj, name)
             if type(v) is not int or not low <= v <= high:
                 raise ValueError(f"{name} must be an integer in {low}..{high}")
@@ -87,6 +94,8 @@ class Config:
                 raise ValueError(f"{name} must be a nonempty string")
         if obj.clock_style not in ("analog_calendar", "digital"):
             raise ValueError("clock_style must be analog_calendar or digital")
+        if type(obj.git_status_enabled) is not bool:
+            raise ValueError("git_status_enabled must be a boolean")
         if type(obj.ping_enabled) is not bool:
             raise ValueError("ping_enabled must be a boolean")
         if not isinstance(obj.ping_target, str):
@@ -683,16 +692,18 @@ class State:
         self.control_lock = self.directory / "control.lock"
         self.paused = self.directory / "paused"
         self.error = self.directory / "last_error.txt"
+        self.git_error = self.directory / "git_last_error.txt"
 
-    def diagnostic(self, message):
+    def diagnostic(self, message, path=None):
         # Store only the latest error, only on change; never grow a log.
+        path = self.error if path is None else path
         try:
             if not message:
-                self.error.unlink(missing_ok=True)
-            elif not self.error.exists() or self.error.read_text() != message:
-                temp = self.error.with_suffix(".tmp")
+                path.unlink(missing_ok=True)
+            elif not path.exists() or path.read_text() != message[:500]:
+                temp = path.with_suffix(".tmp")
                 temp.write_text(message[:500], encoding="utf-8")
-                temp.replace(self.error)
+                temp.replace(path)
         except OSError:
             pass
 
@@ -746,6 +757,7 @@ def start(state, automatic=False):
             if not automatic:
                 state.paused.unlink(missing_ok=True)
             state.diagnostic(None)
+            state.diagnostic(None, state.git_error)
             # Inherit the locked file descriptor. The parent returns quickly;
             # the daemon owns the kernel lock until it exits, with no pid kills.
             subprocess.Popen(
@@ -778,6 +790,10 @@ def status(state):
         try:
             cfg = Config.load(state.config_path)
             print(f"Workspace: {cfg.workspace_label} | interval: {cfg.interval_seconds}s | TTL: {cfg.ttl_ms // 1000}s")
+            git_interval = f"{cfg.git_status_interval_seconds}s" if cfg.git_status_enabled else "disabled"
+            print(f"Git monitor: {git_interval} (local refs only)")
+            if cfg.git_status_enabled and state.git_error.exists():
+                print("Git diagnostic: " + state.git_error.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             print(f"Configuration error: {exc}")
         if state.error.exists():
@@ -787,6 +803,7 @@ def status(state):
 
 def run(state, fd):
     sampler = None
+    git_monitor = None
     target = None
     terminate = False
 
@@ -801,6 +818,11 @@ def run(state, fd):
             os.nice(10)
         cfg = Config.load(state.config_path)
         sampler = Sampler(cfg)
+        if cfg.git_status_enabled:
+            git_monitor = GitMonitor(state.socket, rpc, cfg.workspace_label,
+                                     cfg.git_status_interval_seconds, cfg.git_status_timeout_seconds,
+                                     lambda message: state.diagnostic(message, state.git_error))
+            git_monitor.start()
         sampler.sample()  # seed CPU/network counters; no artificial first 0%
         time.sleep(min(1, cfg.interval_seconds))
         next_lookup = 0.0
@@ -838,6 +860,8 @@ def run(state, fd):
         state.diagnostic(f"Monitor stopped: {type(exc).__name__}: {exc}")
         return 1
     finally:
+        if git_monitor is not None:
+            git_monitor.close()
         if sampler is not None:
             sampler.close()
         clear(state.socket, target)

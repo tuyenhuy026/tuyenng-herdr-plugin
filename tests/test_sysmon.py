@@ -223,6 +223,22 @@ class UnitTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     sysmon.Config.load(p)
 
+    def test_git_monitor_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "config.toml"
+            cfg = sysmon.Config.load(p)
+            self.assertTrue(cfg.git_status_enabled)
+            self.assertEqual(cfg.git_status_interval_seconds, 15)
+            self.assertEqual(cfg.git_status_timeout_seconds, 3)
+            p.write_text("git_status_enabled = false\ngit_status_interval_seconds = 30\n")
+            self.assertFalse(sysmon.Config.load(p).git_status_enabled)
+            self.assertEqual(sysmon.Config.load(p).git_status_interval_seconds, 30)
+            for bad in ("git_status_enabled = 1", "git_status_interval_seconds = 0",
+                        "git_status_timeout_seconds = 11"):
+                p.write_text(bad)
+                with self.assertRaises(ValueError):
+                    sysmon.Config.load(p)
+
     def test_sample_and_disabled_metrics(self):
         cfg = sysmon.Config(metrics=("cpu", "ram", "swap", "disk", "load", "net", "clock"), network_interface="eth0")
         sampler = sysmon.Sampler(cfg)
@@ -360,6 +376,11 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(len(rows), 16)
         self.assertLessEqual(len(sysmon.PUBLISH_KEYS), 16)
         self.assertTrue(all(row[0]["token"][1:] in sysmon.PUBLISH_KEYS for row in rows[2:]))
+        from gitmon import KEYS
+        custom_git = {item["token"][1:] for row in rows for item in row
+                      if isinstance(item, dict) and item["token"].startswith("$repo_")}
+        self.assertEqual(custom_git, set(KEYS))
+        self.assertTrue(all(len(row) <= 16 for row in rows))
 
     def test_lock(self):
         with tempfile.TemporaryDirectory() as d:

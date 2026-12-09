@@ -1,11 +1,25 @@
 # Replace only [ui.sidebar.spaces] in the Herdr CLIENT configuration.
-# 16 rows (Herdr's maximum). Empty tokens are hidden in other workspaces.
+# 16 rows (Herdr's maximum). Git and calendar tokens occupy the same row
+# in different workspaces; the home workspace has no Git tokens.
 # A 34-column sidebar accommodates the 30-column clock/calendar.
 [ui.sidebar.spaces]
 rows = [
   ["state_icon", "workspace"],
-  ["branch", "git_status"],
-  [{ token = "$sys_calendar_0", fg = "#CDD6F4", bold = true }],
+  ["branch", { token = "$repo_ahead", fg = "#4DBD8D" }, { token = "$repo_behind", fg = "#F38BA8" }],
+  [
+    { token = "$sys_calendar_0", fg = "#CDD6F4", bold = true },
+    { token = "$repo_conflicts", fg = "#F38BA8", bold = true },
+    { token = "$repo_modified", fg = "#E8B54E" },
+    { token = "$repo_staged", fg = "#4DBD8D" },
+    { token = "$repo_untracked", fg = "#87A9EF" },
+    { token = "$repo_state", fg = "#E8B54E", rules = [
+      { equals = "✓ Clean", fg = "#4DBD8D" }
+    ] },
+    { token = "$repo_sync", fg = "#9298A6", rules = [
+      { equals = "Synced", fg = "#4DBD8D" },
+      { equals = "Upstream N/A", fg = "#E8B54E" }
+    ] }
+  ],
   [{ token = "$sys_calendar_1", fg = "#87A9EF" }],
   [{ token = "$sys_calendar_2", fg = "#CDD6F4" }],
   [{ token = "$sys_calendar_3", fg = "#CDD6F4" }],

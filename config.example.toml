@@ -10,6 +10,10 @@ git_status_timeout_seconds = 3
 git_auto_fetch = false
 git_fetch_interval_seconds = 300
 git_fetch_timeout_seconds = 15
+# Optional GitHub open PR/issue counts (requires authenticated gh).
+github_status_enabled = false
+github_status_interval_seconds = 300
+github_status_timeout_seconds = 10
 network_interface = "auto"
 # Optional ICMP latency. Requires the Linux ping command (iputils-ping).
 ping_enabled = false

@@ -93,6 +93,10 @@ git_status_timeout_seconds = 3
 git_auto_fetch = false
 git_fetch_interval_seconds = 300
 git_fetch_timeout_seconds = 15
+# Optional GitHub open PRs and issues (v0.5.1)
+github_status_enabled = false
+github_status_interval_seconds = 300
+github_status_timeout_seconds = 10
 ```
 
 These are optional top-level settings in the plugin config (not the Herdr client config). They take effect on the next monitor start. A single worker thread in the existing daemon scans only open workspaces, excludes the configured home workspace, uses Herdr checkout paths when present, and otherwise resolves a unique Git root from the active tab or workspace panes. It deduplicates scans by checkout root, not shared .git directory (distinct worktrees have different working trees). Git calls are sequential and bounded by a per-command timeout, with no overlapping scans. A new cycle starts 15s after the previous one completes by default. Git metadata uses its own source and TTL (45s by default), so stale results expire if monitoring stops. No extra process runs persistently.
@@ -104,6 +108,16 @@ Git status is read-only (optional index locks and lazy-fetch disabled). Ahead/be
 Set git_auto_fetch = true in the plugin config and restart the monitor. It requires git_status_enabled = true. A separate worker thread in the existing process refreshes only repositories discovered in open workspaces (excluding the home workspace), starting after the first status scan. Linked worktrees sharing a common Git directory are fetched once per interval, using one representative checkout's remote configuration. Separate clones remain independent. Fetches are sequential; the default interval is 300 seconds after each repository's attempt completes (checked at status-scan cadence). The interval accepts 60–86400 seconds. Timeout is per remote (default 15 seconds, range 1–120). Failed attempts retry at the next interval, not every status scan. An in-progress fetch can complete after its workspace closes.
 
 Only configured branch-to-remote-tracking refspecs (refs/heads/... to refs/remotes/...) are accepted, including negative branch refspecs. Nonstandard mappings such as mirrors or local branch destinations are skipped and reported as failures. Fetch preserves local branches, index, working files and FETCH_HEAD; tags, pruning, recursive submodule fetches and automatic maintenance are disabled. Fetch updates objects and remote-tracking refs, and uses configured credentials/transport without prompting; private repositories require working noninteractive authentication. Timeout and monitor shutdown cancel the fetch process group. No extra daemon or dependencies. Fetch failed / Fetch timeout replaces the normal sync label when applicable; counts still reflect the last locally known refs. For unborn/detached branches or missing upstream, their original explanatory labels take precedence; see Git diagnostic in the status action. The existing sidebar config and shortcuts do not need changes.
+
+### Optional GitHub PR / Issue Monitor (v0.5.1)
+
+Set github_status_enabled = true and git_status_enabled = true in plugin config.toml. This feature is independent of git_auto_fetch. It requires GitHub CLI (`gh`) in the Herdr server PATH and an existing authenticated session with permission to read the repositories. Check with `gh auth status --hostname github.com`; if necessary use `gh auth login --hostname github.com`. No token is stored by the plugin.
+
+The worker resolves GitHub repository names from clone URLs (HTTPS or standard SSH, including SSH over port 443). It prefers a GitHub origin, otherwise a unique GitHub remote. Forks therefore show the origin fork's counts, not the upstream project's counts. Ambiguous remotes are not guessed. Non-GitHub repositories have no GitHub row. GitHub Enterprise/custom SSH aliases are not supported by this resolver unless Git URL rewriting resolves them to a supported clone URL.
+
+The additional row uses `PR:n` for all open pull requests (including drafts), and `I:n` for all open issues, across the repository, not just the current branch. Zero is displayed only after a successful API response. One read-only GraphQL query per unique owner/repository per interval counts both; no file content, PR titles or issue descriptions are fetched. The default interval is 300 seconds after an attempt (checked at status-scan cadence), configurable from 60 to 86400 seconds. The timeout defaults to 10 seconds (1–120 seconds). A separate opt-in worker thread avoids blocking the system/Git status monitor or Auto Fetch. It does not create, update or close any issue or PR. Missing gh displays GH: no gh; authentication, rate limit or other API failures display GH: N/A, and timeouts display GH: timeout. Failed counts are cleared rather than reported as zero.
+
+To display the extra row, use the updated [sidebar.example.toml](sidebar.example.toml), which shares the second calendar row with GitHub tokens without adding a seventeenth row. The home workspace and system metrics remain unchanged. No daemon is added.
 
 ## Enable ping and select disk
 
@@ -157,7 +171,7 @@ Stop sets a persistent pause flag respected by the startup hook. Start clears it
 ## Resources and hardware
 
 - CPU/RAM/swap/disk/load/network sampled every 10s; direct Unix-socket RPC once per sample, workspace lookup every 60s. No recurring Herdr CLI subprocess.
-- Git monitor: one status worker thread and, only if enabled, one separate Auto Fetch worker. No extra daemon. Network polling is opt-in. One status command per distinct checkout per cycle; root resolution and metadata RPCs are separate from hardware sampling. Real WSL CPU and I/O overhead have not been benchmarked.
+- Git monitor: one status worker thread and, only when enabled, separate Auto Fetch and GitHub count workers. No extra daemon. Network polling is opt-in. One status command per distinct checkout per cycle; root resolution and metadata RPCs are separate from hardware sampling. Real WSL CPU and I/O overhead have not been benchmarked.
 - Clock/calendar generated only when minute changes. 16 configured sidebar rows and 15 metadata keys including legacy digital clock. CPU/GPU, RAM/VRAM, swap/L1 and available CPU/GPU temperatures paired to fit; a missing CPU temperature is omitted.
 - NVIDIA GPU, VRAM and GPU temperature use one bounded nvidia-smi query every 30s (2s timeout). Fallback executable /usr/lib/wsl/lib/nvidia-smi. No CUDA initialization or driver installation.
 - CPU temperature reads only CPU-labelled sysfs sensors; highest available value. WSL may not expose Windows host sensors. No PowerShell or Windows helper. CPU/RAM represent WSL Linux; disk refers to the chosen filesystem.
@@ -172,3 +186,5 @@ python3 -m unittest discover -s tests -v
 Tests use a simulated Herdr Unix socket, fake NVIDIA data, fake sensor files, simulated WSL mount selection and mocked ICMP probe results; live WSL/Herdr hardware and actual network RTT are not tested. Developer tools tests cover real temporary Git repositories/worktrees and mocked pane RPCs/Neovim quit requests; the live Herdr UI and real Neovim remote quit still require smoke testing. Git monitor tests use real temporary repositories (including a local bare remote, staged/unstaged changes, conflicts and worktrees) and simulated metadata RPCs.
 
 Auto Fetch tests cover a real local bare remote, remote commits and unchanged local index/HEAD/working files/FETCH_HEAD, deduplication, invalid refspecs, failures, retry intervals and timeout/cancellation. Live remote credentials and WSL integration require smoke testing.
+
+GitHub monitor tests exercise local Git remote discovery, simulated gh API responses, zero counts, timeout/cancellation, repository deduplication and metadata integration. No real GitHub credentials are used in tests.

@@ -258,6 +258,24 @@ class UnitTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     sysmon.Config.load(p)
 
+    def test_github_status_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "config.toml"
+            cfg = sysmon.Config.load(p)
+            self.assertFalse(cfg.github_status_enabled)
+            self.assertEqual(cfg.github_status_interval_seconds, 300)
+            self.assertEqual(cfg.github_status_timeout_seconds, 10)
+            p.write_text("github_status_enabled = true\ngithub_status_interval_seconds = 120\ngithub_status_timeout_seconds = 15\n")
+            cfg = sysmon.Config.load(p)
+            self.assertTrue(cfg.github_status_enabled)
+            self.assertEqual(cfg.github_status_interval_seconds, 120)
+            self.assertEqual(cfg.github_status_timeout_seconds, 15)
+            for bad in ("github_status_enabled = 1", "github_status_interval_seconds = 59",
+                        "github_status_timeout_seconds = 0"):
+                p.write_text(bad)
+                with self.assertRaises(ValueError):
+                    sysmon.Config.load(p)
+
     def test_sample_and_disabled_metrics(self):
         cfg = sysmon.Config(metrics=("cpu", "ram", "swap", "disk", "load", "net", "clock"), network_interface="eth0")
         sampler = sysmon.Sampler(cfg)

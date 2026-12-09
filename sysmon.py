@@ -65,6 +65,9 @@ class Config:
     git_auto_fetch: bool = False
     git_fetch_interval_seconds: int = 300
     git_fetch_timeout_seconds: int = 15
+    github_status_enabled: bool = False
+    github_status_interval_seconds: int = 300
+    github_status_timeout_seconds: int = 10
     metrics: tuple = METRICS
 
     @property
@@ -89,7 +92,9 @@ class Config:
                                 ("git_status_interval_seconds", 5, 600),
                                 ("git_status_timeout_seconds", 1, 10),
                                 ("git_fetch_interval_seconds", 60, 86400),
-                                ("git_fetch_timeout_seconds", 1, 120)):
+                                ("git_fetch_timeout_seconds", 1, 120),
+                                ("github_status_interval_seconds", 60, 86400),
+                                ("github_status_timeout_seconds", 1, 120)):
             v = getattr(obj, name)
             if type(v) is not int or not low <= v <= high:
                 raise ValueError(f"{name} must be an integer in {low}..{high}")
@@ -103,6 +108,8 @@ class Config:
             raise ValueError("git_status_enabled must be a boolean")
         if type(obj.git_auto_fetch) is not bool:
             raise ValueError("git_auto_fetch must be a boolean")
+        if type(obj.github_status_enabled) is not bool:
+            raise ValueError("github_status_enabled must be a boolean")
         if type(obj.ping_enabled) is not bool:
             raise ValueError("ping_enabled must be a boolean")
         if not isinstance(obj.ping_target, str):
@@ -801,6 +808,8 @@ def status(state):
             print(f"Git monitor: {git_interval}")
             fetch_enabled = cfg.git_status_enabled and cfg.git_auto_fetch
             print(f"Git auto-fetch: {cfg.git_fetch_interval_seconds}s, timeout {cfg.git_fetch_timeout_seconds}s per remote" if fetch_enabled else "Git auto-fetch: disabled (local refs only)")
+            github_enabled = cfg.git_status_enabled and cfg.github_status_enabled
+            print(f"GitHub PR/Issues: {cfg.github_status_interval_seconds}s, timeout {cfg.github_status_timeout_seconds}s" if github_enabled else "GitHub PR/Issues: disabled")
             if cfg.git_status_enabled and state.git_error.exists():
                 print("Git diagnostic: " + state.git_error.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
@@ -833,7 +842,10 @@ def run(state, fd):
                                      lambda message: state.diagnostic(message, state.git_error),
                                      auto_fetch=cfg.git_auto_fetch,
                                      fetch_interval=cfg.git_fetch_interval_seconds,
-                                     fetch_timeout=cfg.git_fetch_timeout_seconds)
+                                     fetch_timeout=cfg.git_fetch_timeout_seconds,
+                                     github_enabled=cfg.github_status_enabled,
+                                     github_interval=cfg.github_status_interval_seconds,
+                                     github_timeout=cfg.github_status_timeout_seconds)
             git_monitor.start()
         sampler.sample()  # seed CPU/network counters; no artificial first 0%
         time.sleep(min(1, cfg.interval_seconds))

@@ -6,10 +6,11 @@ import subprocess
 import threading
 
 from gitfetch import AutoFetcher
+from githubmon import GithubMonitor, KEYS as GITHUB_KEYS
 
 SOURCE = "sysmon-git"
 KEYS = ("repo_ahead", "repo_behind", "repo_modified", "repo_staged",
-        "repo_untracked", "repo_conflicts", "repo_state", "repo_sync")
+        "repo_untracked", "repo_conflicts", "repo_state", "repo_sync") + GITHUB_KEYS
 CLEAR = dict.fromkeys(KEYS)
 
 
@@ -154,7 +155,8 @@ def resolve_workspace(workspace, panes, cache, timeout, stopped):
 class GitMonitor:
     """One low-priority worker thread in the existing sysmon process."""
     def __init__(self, socket_path, rpc, home_label, interval, timeout, diagnostic=lambda _: None,
-                 auto_fetch=False, fetch_interval=300, fetch_timeout=15):
+                 auto_fetch=False, fetch_interval=300, fetch_timeout=15,
+                 github_enabled=False, github_interval=300, github_timeout=10):
         self.socket = socket_path
         self.rpc = rpc
         self.home_label = home_label
@@ -164,11 +166,14 @@ class GitMonitor:
         self.stop_event = threading.Event()
         self.published = set()
         self.fetcher = AutoFetcher(git, timeout, fetch_interval, fetch_timeout) if auto_fetch else None
+        self.github = GithubMonitor(git, timeout, github_interval, github_timeout) if github_enabled else None
         self.thread = threading.Thread(target=self.run, name="herdr-gitmon", daemon=True)
 
     def start(self):
         if self.fetcher is not None:
             self.fetcher.start()
+        if self.github is not None:
+            self.github.start()
         self.thread.start()
 
     def report(self, workspace_id, tokens):
@@ -210,6 +215,8 @@ class GitMonitor:
                         if tokens.get("repo_sync") in (None, "Synced"):
                             tokens = dict(tokens, repo_sync=label)
                         errors.append(label)
+                if self.github is not None:
+                    tokens = dict(tokens, **self.github.outcome(root))
             elif warning:
                 tokens = dict(CLEAR, repo_state=warning)
             elif wid in self.published:
@@ -243,6 +250,8 @@ class GitMonitor:
                 self.published.discard(wid)
         if self.fetcher is not None and not self.stop_event.is_set():
             self.fetcher.update(statuses)
+        if self.github is not None and not self.stop_event.is_set():
+            self.github.update(statuses)
         self.diagnostic(errors[0] if errors else None)
 
     def run(self):
@@ -265,6 +274,8 @@ class GitMonitor:
         self.stop_event.set()
         if self.fetcher is not None:
             self.fetcher.close()
+        if self.github is not None:
+            self.github.close()
         # Never block the hardware monitor's shutdown on slow Git/RPC I/O.
         if self.thread.is_alive():
             self.thread.join(timeout=1)

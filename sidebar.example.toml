@@ -20,7 +20,16 @@ rows = [
       { equals = "Upstream N/A", fg = "#E8B54E" }
     ] }
   ],
-  [{ token = "$sys_calendar_1", fg = "#87A9EF" }],
+  [
+    { token = "$sys_calendar_1", fg = "#87A9EF" },
+    { token = "$repo_prs", fg = "#C8A4F6", rules = [
+      { equals = "PR:0", fg = "#9298A6", dim = true }
+    ] },
+    { token = "$repo_issues", fg = "#E8B54E", rules = [
+      { equals = "I:0", fg = "#9298A6", dim = true }
+    ] },
+    { token = "$repo_github_state", fg = "#E8B54E" }
+  ],
   [{ token = "$sys_calendar_2", fg = "#CDD6F4" }],
   [{ token = "$sys_calendar_3", fg = "#CDD6F4" }],
   [{ token = "$sys_calendar_4", fg = "#CDD6F4" }],

@@ -1,0 +1,23 @@
+[[keys.command]]
+key = "prefix+alt+g"
+type = "shell"
+command = "herdr plugin action invoke lazygit-split --plugin herdr-system-monitor"
+description = "LazyGit: toggle right pane"
+
+[[keys.command]]
+key = "prefix+shift+g"
+type = "shell"
+command = "herdr plugin action invoke lazygit-tab --plugin herdr-system-monitor"
+description = "LazyGit: toggle dedicated tab"
+
+[[keys.command]]
+key = "prefix+alt+v"
+type = "shell"
+command = "herdr plugin action invoke lazyvim-split --plugin herdr-system-monitor"
+description = "LazyVim: toggle right pane"
+
+[[keys.command]]
+key = "prefix+shift+v"
+type = "shell"
+command = "herdr plugin action invoke lazyvim-tab --plugin herdr-system-monitor"
+description = "LazyVim: toggle dedicated tab"

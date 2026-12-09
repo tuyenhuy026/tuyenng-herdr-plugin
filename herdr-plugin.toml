@@ -1,8 +1,8 @@
 id = "herdr-system-monitor"
 name = "System Monitor"
-version = "0.3.3"
+version = "0.4.0"
 min_herdr_version = "0.8.0"
-description = "Lightweight Linux system metrics in one Herdr workspace sidebar."
+description = "Linux system metrics and on-demand LazyGit/LazyVim tools."
 platforms = ["linux"]
 
 [[startup]]
@@ -25,3 +25,39 @@ id = "status"
 title = "System Monitor Status"
 contexts = ["global"]
 command = ["python3", "-B", "sysmon.py", "status"]
+
+[[actions]]
+id = "lazygit-split"
+title = "LazyGit: toggle right pane"
+contexts = ["tab", "pane"]
+command = ["python3", "-B", "devtools.py", "lazygit", "split"]
+
+[[actions]]
+id = "lazygit-tab"
+title = "LazyGit: toggle dedicated tab"
+contexts = ["tab", "pane"]
+command = ["python3", "-B", "devtools.py", "lazygit", "tab"]
+
+[[actions]]
+id = "lazyvim-split"
+title = "LazyVim: toggle right pane"
+contexts = ["tab", "pane"]
+command = ["python3", "-B", "devtools.py", "lazyvim", "split"]
+
+[[actions]]
+id = "lazyvim-tab"
+title = "LazyVim: toggle dedicated tab"
+contexts = ["tab", "pane"]
+command = ["python3", "-B", "devtools.py", "lazyvim", "tab"]
+
+[[panes]]
+id = "lazygit"
+title = "LazyGit"
+placement = "split"
+command = ["lazygit"]
+
+[[panes]]
+id = "lazyvim"
+title = "LazyVim"
+placement = "split"
+command = ["sh", "-c", 'exec nvim --listen "$HERDR_DEVTOOLS_NVIM_SOCKET" .']

@@ -1,6 +1,6 @@
-# Herdr System Monitor 0.3.3
+# Herdr System Monitor & Developer Tools 0.4.0
 
-Lightweight Linux/WSL plugin, Python 3.11+ standard library (tomllib), Herdr 0.8+ with workspace metadata and plugin startup support. No pip, root, systemd, web server, or agent hooks.
+Lightweight Linux/WSL plugin, Python 3.11+ standard library (tomllib), Herdr 0.8+ with workspace metadata and plugin startup support. No pip, root, systemd, web server, or agent hooks. Version 0.4.0 adds on-demand LazyGit and LazyVim without extra resident processes.
 
 ## Install
 
@@ -28,6 +28,8 @@ Stop any previous sysmon foreground script or systemd service if running, to avo
 Stop the monitor and confirm status reports stopped before updating plugin files. For a linked checkout, run `git pull --ff-only` in that directory. For GitHub-installed plugins, use Herdr's plugin update mechanism. Start again. The v0.3.0 sidebar and plugin configurations are unchanged. L1 now displays its own bar relative to the number of logical CPUs visible to Linux, with numeric value `load/cpus`. The bar caps at 100% while the number can exceed CPU capacity. This is a load-average ratio, not CPU utilization. If CPU count is unavailable, show the raw L1 number without a bar. Version 0.3.2 adds opt-in ICMP ping and WSL-aware disk selection without changing the sidebar layout. Existing explicit disk_path settings are respected; change disk_path to "auto" (or "/mnt/c") to monitor Windows C:.
 
 Version 0.3.3 automatically hides unavailable CPU temperature (common in WSL) and expands the GPU temperature meter to up to twice bar_width, capped by the existing 32-column budget. No configuration or sidebar changes are required. When a CPU sensor is available, the paired temperature layout returns automatically. Other metrics retain their existing show_unavailable behavior.
+
+Version 0.4.0 adds four developer-tool actions; the plugin ID, system monitor settings and sidebar layout remain unchanged. Replace existing LazyGit/LazyVim keybindings with [devtools.keys.example.toml](devtools.keys.example.toml) if you want the new tools.
 
 From 0.2.0, also replace the client's sidebar config with the new example and reload it, since row tokens changed.
 
@@ -61,6 +63,31 @@ ping_timeout_seconds = 2
 
 Use `df -h /mnt/c` to compare the C: row with Windows storage. If you prefer to monitor the Linux VHD filesystem, use `disk_path = "/"`. Test ping manually with `ping -n -c 1 -W 2 1.1.1.1`. If ping is missing, install the distribution's iputils-ping package only if you want this feature. It runs a short-lived child process; there is no additional daemon or RPC. The latest result is collected during the regular sample cycle.
 
+## LazyGit / LazyVim
+
+Optional: requires the existing `lazygit`, `nvim` (with your LazyVim configuration and remote server support), and `git` commands on the Herdr server's PATH. No jq, extra Neovim plugin, headless daemon, agent hooks or polling. Nothing is launched until you use an action.
+
+Copy the four blocks in [devtools.keys.example.toml](devtools.keys.example.toml) into your Herdr config, **replacing** old bindings with the same keys, then run `herdr server reload-config`.
+
+| Key | Action | Scope |
+| --- | --- | --- |
+| prefix+alt+g | lazygit-split | Open/close the right split in the current tab |
+| prefix+shift+g | lazygit-tab | Open/focus a dedicated Git tab; toggle again in that tab to close |
+| prefix+alt+v | lazyvim-split | Open/close the right split in the current tab |
+| prefix+shift+v | lazyvim-tab | Open/focus a dedicated editor tab; toggle again in that tab to close |
+
+The split belongs to the invoking tab, the dedicated tab is reused within the same workspace and resolved repository/worktree (directory for non-Git Neovim usage). The plugin opens a normal right split alongside the invoking pane, not a full-height sidebar across nested splits; Herdr controls split size. It prefers the live foreground working directory, validates Git roots with git rev-parse, and refuses to launch LazyGit without a valid repository. It does not initialize repositories or edit your LazyGit, LazyVim or Bash configuration.
+
+LazyGit closes its tracked plugin pane; finish any Git operation and commit-message edits before toggling it off. LazyVim starts the normal UI with a private built-in Neovim server socket, not a headless daemon. Closing sends a normal `:qa` request to that editor after checking for modified buffers. Unsaved buffers keep the editor open with a warning. If its server is unavailable, the editor stays open; use `:qa` yourself. No forced editor quit. The plugin tracks only panes it opened, checks terminal identity and scope, and does not adopt manually opened or old third-party panes. A renamed/moved/restored pane may require manual closure; a timeout during pane creation can leave an untracked pane. Stale records and unused known sockets are pruned on later actions.
+
+After verifying the new shortcuts, quit old tool panes normally and uninstall the old third-party plugin if desired:
+
+```sh
+herdr plugin uninstall herdr-lazygit
+```
+
+Your Lazygit customCommands (including AI commit generation) remain in its own config. Do not install another Neovim integration just to use these four actions.
+
 ## Operations
 
 ```sh
@@ -85,4 +112,4 @@ Stop sets a persistent pause flag respected by the startup hook. Start clears it
 python3 -m unittest discover -s tests -v
 ```
 
-Tests use a simulated Herdr Unix socket, fake NVIDIA data, fake sensor files, simulated WSL mount selection and mocked ICMP probe results; live WSL/Herdr hardware and actual network RTT are not tested.
+Tests use a simulated Herdr Unix socket, fake NVIDIA data, fake sensor files, simulated WSL mount selection and mocked ICMP probe results; live WSL/Herdr hardware and actual network RTT are not tested. Developer tools tests cover real temporary Git repositories/worktrees and mocked pane RPCs/Neovim quit requests; the live Herdr UI and real Neovim remote quit still require smoke testing.

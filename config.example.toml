@@ -2,10 +2,14 @@
 # herdr plugin config-dir herdr-system-monitor
 interval_seconds = 10
 workspace_label = "~"
-# Read-only Git summary for all other open workspaces. No network fetch.
+# Read-only Git summary for all other open workspaces.
 git_status_enabled = true
 git_status_interval_seconds = 15
 git_status_timeout_seconds = 3
+# Optional remote-tracking refresh. Never pull, merge, rebase or push.
+git_auto_fetch = false
+git_fetch_interval_seconds = 300
+git_fetch_timeout_seconds = 15
 network_interface = "auto"
 # Optional ICMP latency. Requires the Linux ping command (iputils-ping).
 ping_enabled = false

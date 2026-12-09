@@ -1,9 +1,11 @@
-"""Read-only Git workspace metadata, sampled off the system monitor's hot path."""
+"""Git workspace metadata, sampled off the system monitor's hot path."""
 import os
 from pathlib import Path
 import re
 import subprocess
 import threading
+
+from gitfetch import AutoFetcher
 
 SOURCE = "sysmon-git"
 KEYS = ("repo_ahead", "repo_behind", "repo_modified", "repo_staged",
@@ -151,7 +153,8 @@ def resolve_workspace(workspace, panes, cache, timeout, stopped):
 
 class GitMonitor:
     """One low-priority worker thread in the existing sysmon process."""
-    def __init__(self, socket_path, rpc, home_label, interval, timeout, diagnostic=lambda _: None):
+    def __init__(self, socket_path, rpc, home_label, interval, timeout, diagnostic=lambda _: None,
+                 auto_fetch=False, fetch_interval=300, fetch_timeout=15):
         self.socket = socket_path
         self.rpc = rpc
         self.home_label = home_label
@@ -160,9 +163,12 @@ class GitMonitor:
         self.diagnostic = diagnostic
         self.stop_event = threading.Event()
         self.published = set()
+        self.fetcher = AutoFetcher(git, timeout, fetch_interval, fetch_timeout) if auto_fetch else None
         self.thread = threading.Thread(target=self.run, name="herdr-gitmon", daemon=True)
 
     def start(self):
+        if self.fetcher is not None:
+            self.fetcher.start()
         self.thread.start()
 
     def report(self, workspace_id, tokens):
@@ -195,6 +201,15 @@ class GitMonitor:
                 if root not in statuses:
                     statuses[root] = read_status(root, self.timeout)
                 tokens = statuses[root]
+                if self.fetcher is not None:
+                    outcome = self.fetcher.outcome(root)
+                    if outcome in ("failed", "timeout"):
+                        # Keep counts from the last locally known refs, but
+                        # never present a failed refresh as Synced.
+                        label = "Fetch timeout" if outcome == "timeout" else "Fetch failed"
+                        if tokens.get("repo_sync") in (None, "Synced"):
+                            tokens = dict(tokens, repo_sync=label)
+                        errors.append(label)
             elif warning:
                 tokens = dict(CLEAR, repo_state=warning)
             elif wid in self.published:
@@ -226,6 +241,8 @@ class GitMonitor:
                         errors.append(str(exc))
                         continue
                 self.published.discard(wid)
+        if self.fetcher is not None and not self.stop_event.is_set():
+            self.fetcher.update(statuses)
         self.diagnostic(errors[0] if errors else None)
 
     def run(self):
@@ -246,6 +263,8 @@ class GitMonitor:
 
     def close(self):
         self.stop_event.set()
+        if self.fetcher is not None:
+            self.fetcher.close()
         # Never block the hardware monitor's shutdown on slow Git/RPC I/O.
         if self.thread.is_alive():
             self.thread.join(timeout=1)

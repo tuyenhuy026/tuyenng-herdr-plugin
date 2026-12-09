@@ -62,6 +62,9 @@ class Config:
     git_status_enabled: bool = True
     git_status_interval_seconds: int = 15
     git_status_timeout_seconds: int = 3
+    git_auto_fetch: bool = False
+    git_fetch_interval_seconds: int = 300
+    git_fetch_timeout_seconds: int = 15
     metrics: tuple = METRICS
 
     @property
@@ -84,7 +87,9 @@ class Config:
                                 ("temperature_interval_seconds", 10, 600),
                                 ("temperature_bar_max_c", 50, 150),
                                 ("git_status_interval_seconds", 5, 600),
-                                ("git_status_timeout_seconds", 1, 10)):
+                                ("git_status_timeout_seconds", 1, 10),
+                                ("git_fetch_interval_seconds", 60, 86400),
+                                ("git_fetch_timeout_seconds", 1, 120)):
             v = getattr(obj, name)
             if type(v) is not int or not low <= v <= high:
                 raise ValueError(f"{name} must be an integer in {low}..{high}")
@@ -96,6 +101,8 @@ class Config:
             raise ValueError("clock_style must be analog_calendar or digital")
         if type(obj.git_status_enabled) is not bool:
             raise ValueError("git_status_enabled must be a boolean")
+        if type(obj.git_auto_fetch) is not bool:
+            raise ValueError("git_auto_fetch must be a boolean")
         if type(obj.ping_enabled) is not bool:
             raise ValueError("ping_enabled must be a boolean")
         if not isinstance(obj.ping_target, str):
@@ -791,7 +798,9 @@ def status(state):
             cfg = Config.load(state.config_path)
             print(f"Workspace: {cfg.workspace_label} | interval: {cfg.interval_seconds}s | TTL: {cfg.ttl_ms // 1000}s")
             git_interval = f"{cfg.git_status_interval_seconds}s" if cfg.git_status_enabled else "disabled"
-            print(f"Git monitor: {git_interval} (local refs only)")
+            print(f"Git monitor: {git_interval}")
+            fetch_enabled = cfg.git_status_enabled and cfg.git_auto_fetch
+            print(f"Git auto-fetch: {cfg.git_fetch_interval_seconds}s, timeout {cfg.git_fetch_timeout_seconds}s per remote" if fetch_enabled else "Git auto-fetch: disabled (local refs only)")
             if cfg.git_status_enabled and state.git_error.exists():
                 print("Git diagnostic: " + state.git_error.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
@@ -821,7 +830,10 @@ def run(state, fd):
         if cfg.git_status_enabled:
             git_monitor = GitMonitor(state.socket, rpc, cfg.workspace_label,
                                      cfg.git_status_interval_seconds, cfg.git_status_timeout_seconds,
-                                     lambda message: state.diagnostic(message, state.git_error))
+                                     lambda message: state.diagnostic(message, state.git_error),
+                                     auto_fetch=cfg.git_auto_fetch,
+                                     fetch_interval=cfg.git_fetch_interval_seconds,
+                                     fetch_timeout=cfg.git_fetch_timeout_seconds)
             git_monitor.start()
         sampler.sample()  # seed CPU/network counters; no artificial first 0%
         time.sleep(min(1, cfg.interval_seconds))

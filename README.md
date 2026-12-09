@@ -1,4 +1,4 @@
-# Herdr System Monitor & Developer Tools 0.5.0
+# Herdr System Monitor & Developer Tools 0.5.1
 
 Lightweight Linux/WSL plugin, Python 3.11+ standard library (tomllib), Herdr 0.8+ with workspace metadata and plugin startup support. No pip, root, systemd, web server, or agent hooks. Version 0.4.0 adds on-demand LazyGit and LazyVim without extra resident processes.
 
@@ -53,7 +53,7 @@ Copy [config.example.toml](config.example.toml) to config.toml in the returned d
 - Unavailable CPU temperature is hidden automatically. When only GPU temperature is displayed, it uses a wider `GPU TEMP` bar (up to twice bar_width within the sidebar budget). If CPU temperature is available, both temperature meters are shown as before. Other unavailable GPU/VRAM/temperature readings display N/A, not zero; show_unavailable can hide them. GPU index selects one NVIDIA GPU. Temperature scale is configurable, not a safety threshold.
 - Remove any metric from the metrics array to hide it.
 
-## Workspace Git Monitor (v0.5.0)
+## Workspace Git Monitor
 
 The branch row displays colored ahead/behind counts from the local upstream ref; the next row displays the working-tree summary. Example:
 
@@ -89,11 +89,21 @@ A partially staged file can contribute to both M and S. Renames count as one pat
 git_status_enabled = true
 git_status_interval_seconds = 15
 git_status_timeout_seconds = 3
+# Optional remote tracking (v0.5.1)
+git_auto_fetch = false
+git_fetch_interval_seconds = 300
+git_fetch_timeout_seconds = 15
 ```
 
 These are optional top-level settings in the plugin config (not the Herdr client config). They take effect on the next monitor start. A single worker thread in the existing daemon scans only open workspaces, excludes the configured home workspace, uses Herdr checkout paths when present, and otherwise resolves a unique Git root from the active tab or workspace panes. It deduplicates scans by checkout root, not shared .git directory (distinct worktrees have different working trees). Git calls are sequential and bounded by a per-command timeout, with no overlapping scans. A new cycle starts 15s after the previous one completes by default. Git metadata uses its own source and TTL (45s by default), so stale results expire if monitoring stops. No extra process runs persistently.
 
-Git status is read-only (optional index locks and lazy-fetch disabled, no background fetch, pull, merge, rebase or push). Ahead/behind and Synced are based on locally known remote-tracking refs; run fetch manually or use LazyGit's fetch to learn about remote commits. Git output contains no file names in the sidebar. Disable with git_status_enabled = false; to keep native ahead/behind display when disabled, restore the second sidebar row to ["branch", "git_status"]. The updated layout uses custom ahead/behind tokens instead of the native token to avoid duplicate counters and show data even for grouped worktrees.
+Git status is read-only (optional index locks and lazy-fetch disabled). Ahead/behind and Synced compare locally known remote-tracking refs. By default, refresh refs manually or with LazyGit. With git_auto_fetch enabled, the optional fetch worker refreshes them in the background. No automatic pull, merge, rebase or push. Git output contains no file names in the sidebar. Disable with git_status_enabled = false; to keep native ahead/behind display when disabled, restore the second sidebar row to ["branch", "git_status"]. The updated layout uses custom ahead/behind tokens instead of the native token to avoid duplicate counters and show data even for grouped worktrees.
+
+### Optional Auto Fetch (v0.5.1)
+
+Set git_auto_fetch = true in the plugin config and restart the monitor. It requires git_status_enabled = true. A separate worker thread in the existing process refreshes only repositories discovered in open workspaces (excluding the home workspace), starting after the first status scan. Linked worktrees sharing a common Git directory are fetched once per interval, using one representative checkout's remote configuration. Separate clones remain independent. Fetches are sequential; the default interval is 300 seconds after each repository's attempt completes (checked at status-scan cadence). The interval accepts 60–86400 seconds. Timeout is per remote (default 15 seconds, range 1–120). Failed attempts retry at the next interval, not every status scan. An in-progress fetch can complete after its workspace closes.
+
+Only configured branch-to-remote-tracking refspecs (refs/heads/... to refs/remotes/...) are accepted, including negative branch refspecs. Nonstandard mappings such as mirrors or local branch destinations are skipped and reported as failures. Fetch preserves local branches, index, working files and FETCH_HEAD; tags, pruning, recursive submodule fetches and automatic maintenance are disabled. Fetch updates objects and remote-tracking refs, and uses configured credentials/transport without prompting; private repositories require working noninteractive authentication. Timeout and monitor shutdown cancel the fetch process group. No extra daemon or dependencies. Fetch failed / Fetch timeout replaces the normal sync label when applicable; counts still reflect the last locally known refs. For unborn/detached branches or missing upstream, their original explanatory labels take precedence; see Git diagnostic in the status action. The existing sidebar config and shortcuts do not need changes.
 
 ## Enable ping and select disk
 
@@ -147,7 +157,7 @@ Stop sets a persistent pause flag respected by the startup hook. Start clears it
 ## Resources and hardware
 
 - CPU/RAM/swap/disk/load/network sampled every 10s; direct Unix-socket RPC once per sample, workspace lookup every 60s. No recurring Herdr CLI subprocess.
-- Git monitor: one worker thread, no extra daemon or network polling. One status command per distinct checkout per cycle; root resolution and metadata RPCs are separate from hardware sampling. Real WSL CPU and I/O overhead have not been benchmarked.
+- Git monitor: one status worker thread and, only if enabled, one separate Auto Fetch worker. No extra daemon. Network polling is opt-in. One status command per distinct checkout per cycle; root resolution and metadata RPCs are separate from hardware sampling. Real WSL CPU and I/O overhead have not been benchmarked.
 - Clock/calendar generated only when minute changes. 16 configured sidebar rows and 15 metadata keys including legacy digital clock. CPU/GPU, RAM/VRAM, swap/L1 and available CPU/GPU temperatures paired to fit; a missing CPU temperature is omitted.
 - NVIDIA GPU, VRAM and GPU temperature use one bounded nvidia-smi query every 30s (2s timeout). Fallback executable /usr/lib/wsl/lib/nvidia-smi. No CUDA initialization or driver installation.
 - CPU temperature reads only CPU-labelled sysfs sensors; highest available value. WSL may not expose Windows host sensors. No PowerShell or Windows helper. CPU/RAM represent WSL Linux; disk refers to the chosen filesystem.
@@ -160,3 +170,5 @@ python3 -m unittest discover -s tests -v
 ```
 
 Tests use a simulated Herdr Unix socket, fake NVIDIA data, fake sensor files, simulated WSL mount selection and mocked ICMP probe results; live WSL/Herdr hardware and actual network RTT are not tested. Developer tools tests cover real temporary Git repositories/worktrees and mocked pane RPCs/Neovim quit requests; the live Herdr UI and real Neovim remote quit still require smoke testing. Git monitor tests use real temporary repositories (including a local bare remote, staged/unstaged changes, conflicts and worktrees) and simulated metadata RPCs.
+
+Auto Fetch tests cover a real local bare remote, remote commits and unchanged local index/HEAD/working files/FETCH_HEAD, deduplication, invalid refspecs, failures, retry intervals and timeout/cancellation. Live remote credentials and WSL integration require smoke testing.

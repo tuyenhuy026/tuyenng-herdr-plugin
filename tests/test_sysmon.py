@@ -239,6 +239,25 @@ class UnitTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     sysmon.Config.load(p)
 
+    def test_git_auto_fetch_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "config.toml"
+            cfg = sysmon.Config.load(p)
+            self.assertFalse(cfg.git_auto_fetch)
+            self.assertEqual(cfg.git_fetch_interval_seconds, 300)
+            self.assertEqual(cfg.git_fetch_timeout_seconds, 15)
+            p.write_text("git_auto_fetch = true\ngit_fetch_interval_seconds = 120\ngit_fetch_timeout_seconds = 10\n")
+            cfg = sysmon.Config.load(p)
+            self.assertTrue(cfg.git_auto_fetch)
+            self.assertEqual(cfg.git_fetch_interval_seconds, 120)
+            self.assertEqual(cfg.git_fetch_timeout_seconds, 10)
+            for bad in ("git_auto_fetch = 1", "git_fetch_interval_seconds = 59",
+                        "git_fetch_interval_seconds = 86401", "git_fetch_timeout_seconds = 0",
+                        "git_fetch_timeout_seconds = 121"):
+                p.write_text(bad)
+                with self.assertRaises(ValueError):
+                    sysmon.Config.load(p)
+
     def test_sample_and_disabled_metrics(self):
         cfg = sysmon.Config(metrics=("cpu", "ram", "swap", "disk", "load", "net", "clock"), network_interface="eth0")
         sampler = sysmon.Sampler(cfg)

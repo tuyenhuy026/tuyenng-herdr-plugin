@@ -27,10 +27,24 @@ class FakeHerdr:
         if method == "pane.list":
             return {"panes": list(self.panes)}
         if method == "plugin.pane.open":
+            # Match Herdr's actual plugin.pane.open validation instead of
+            # accepting invalid combinations of workspace and pane targets.
+            if params["placement"] == "split":
+                if "workspace_id" in params:
+                    raise d.RpcError("plugin.pane.open: invalid_params")
+                target = next((p for p in self.panes if p["pane_id"] == params.get("target_pane_id")), None)
+                if target is None:
+                    raise d.RpcError("plugin.pane.open: pane_not_found")
+                workspace, tab = target["workspace_id"], target["tab_id"]
+            elif params["placement"] == "tab":
+                if "target_pane_id" in params or "direction" in params:
+                    raise d.RpcError("plugin.pane.open: invalid_params")
+                workspace = params["workspace_id"]
+                tab = f"dedicated-{self.count + 1}"
+            else:
+                raise AssertionError("Unexpected placement")
             self.count += 1
-            target = next((p for p in self.panes if p["pane_id"] == params.get("target_pane_id")), None)
-            tab = target["tab_id"] if target else f"dedicated-{self.count}"
-            p = pane(f"tool-{self.count}", tab, params["workspace_id"],
+            p = pane(f"tool-{self.count}", tab, workspace,
                      d.TOOLS[params["entrypoint"]][1], cwd=params["cwd"])
             self.panes.append(p)
             return {"plugin_pane": {"plugin_id": d.PLUGIN, "entrypoint": params["entrypoint"], "pane": p}}
@@ -63,6 +77,7 @@ class DevtoolsTests(unittest.TestCase):
         method, args = self.herdr.calls[-1]
         self.assertEqual(method, "plugin.pane.open")
         self.assertEqual((args["target_pane_id"], args["direction"], args["cwd"]), ("a", "right", "/project"))
+        self.assertNotIn("workspace_id", args)
         self.toggle()
         self.assertEqual(self.herdr.calls[-1], ("plugin.pane.close", {"pane_id": "tool-1"}))
         self.assertEqual(self.store.load(), [])
@@ -84,6 +99,11 @@ class DevtoolsTests(unittest.TestCase):
 
     def test_dedicated_reuses_same_workspace_and_root(self):
         self.toggle(placement="tab")
+        method, args = self.herdr.calls[-1]
+        self.assertEqual(method, "plugin.pane.open")
+        self.assertEqual(args["workspace_id"], "w1")
+        self.assertNotIn("target_pane_id", args)
+        self.assertNotIn("direction", args)
         self.toggle(placement="tab", active="b")
         self.assertEqual(self.herdr.count, 1)
         self.assertEqual(self.herdr.calls[-1], ("plugin.pane.focus", {"pane_id": "tool-1"}))
@@ -111,6 +131,17 @@ class DevtoolsTests(unittest.TestCase):
         self.toggle()
         self.assertEqual(self.herdr.count, 2)
         self.assertEqual(self.herdr.calls[-1][0], "plugin.pane.open")
+
+    def test_lazyvim_split_targets_only_invoking_pane(self):
+        self.toggle(tool="lazyvim", active="c")
+        record = self.store.load()[0]
+        self.addCleanup(d.clean_socket, record["socket"])
+        method, args = self.herdr.calls[-1]
+        self.assertEqual(method, "plugin.pane.open")
+        self.assertEqual(args["target_pane_id"], "c")
+        self.assertEqual(args["direction"], "right")
+        self.assertNotIn("workspace_id", args)
+        self.assertEqual(record["workspace_id"], "w2")
 
     def test_vim_close_uses_normal_qa_not_pane_kill(self):
         self.toggle(tool="lazyvim")

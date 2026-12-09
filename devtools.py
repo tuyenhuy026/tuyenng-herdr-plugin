@@ -180,10 +180,14 @@ def toggle(socket, store, tool, placement, context):
     if tool == "lazyvim":
         address = str(Path(tempfile.mkdtemp(prefix="herdr-nvim-", dir="/tmp")) / "nvim.sock")
         env["HERDR_DEVTOOLS_NVIM_SOCKET"] = address
+    # Herdr rejects workspace_id for split/zoomed panes and rejects
+    # target_pane_id/direction for tab panes. Use mutually exclusive targets.
     params = {"plugin_id": PLUGIN, "entrypoint": tool, "placement": placement,
-              "workspace_id": workspace, "cwd": root, "focus": True, "env": env}
+              "cwd": root, "focus": True, "env": env}
     if placement == "split":
         params.update(target_pane_id=active["pane_id"], direction="right")
+    else:
+        params["workspace_id"] = workspace
     try:
         opened = rpc(socket, "plugin.pane.open", params)["plugin_pane"]
         pane = opened["pane"]

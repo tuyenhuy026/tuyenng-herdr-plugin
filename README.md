@@ -1,4 +1,4 @@
-# Herdr System Monitor & Developer Tools 0.4.0
+# Herdr System Monitor & Developer Tools 0.4.1
 
 Lightweight Linux/WSL plugin, Python 3.11+ standard library (tomllib), Herdr 0.8+ with workspace metadata and plugin startup support. No pip, root, systemd, web server, or agent hooks. Version 0.4.0 adds on-demand LazyGit and LazyVim without extra resident processes.
 
@@ -30,6 +30,8 @@ Stop the monitor and confirm status reports stopped before updating plugin files
 Version 0.3.3 automatically hides unavailable CPU temperature (common in WSL) and expands the GPU temperature meter to up to twice bar_width, capped by the existing 32-column budget. No configuration or sidebar changes are required. When a CPU sensor is available, the paired temperature layout returns automatically. Other metrics retain their existing show_unavailable behavior.
 
 Version 0.4.0 adds four developer-tool actions; the plugin ID, system monitor settings and sidebar layout remain unchanged. Replace existing LazyGit/LazyVim keybindings with [devtools.keys.example.toml](devtools.keys.example.toml) if you want the new tools.
+
+Version 0.4.1 fixes split-pane opening: Herdr requires target_pane_id without workspace_id for split panes, and workspace_id without target_pane_id/direction for dedicated tabs. Existing keybindings and configuration remain unchanged.
 
 From 0.2.0, also replace the client's sidebar config with the new example and reload it, since row tokens changed.
 

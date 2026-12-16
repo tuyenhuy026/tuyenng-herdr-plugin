@@ -1,0 +1,21 @@
+# Herdr 0.9+ CLIENT config.toml. Replace [ui.sidebar.agents] and any
+# [ui.sidebar.agents.rows_by_agent] overrides. Keep [ui.sidebar.spaces].
+# Set agent_groups = "grouped" or "focus" in the SERVER plugin config first.
+[ui.sidebar.agents]
+row_gap = 0
+rows = [
+  [{ token = "$sys_agent_group", fg = "#CDD6F4", bold = true, dim = false }],
+  [
+    "state_icon", "$harness_logo",
+    { token = "agent", bold = true, rules = [
+      { equals = "codex", fg = "#5DBDA7" },
+      { equals = "agy", fg = "#87A9EF" },
+      { equals = "claude", fg = "#D97757" },
+      { equals = "pi", fg = "#E8B54E" },
+      { equals = "omp", fg = "#C8A4F6" }
+    ] },
+    "state_text", "tab", "machine"
+  ],
+  # Comment out this row for one line per agent.
+  ["terminal_title_stripped"]
+]

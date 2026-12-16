@@ -1,6 +1,6 @@
-# Herdr System Monitor & Developer Tools 0.5.1
+# Herdr System Monitor & Developer Tools 0.6.0
 
-Lightweight Linux/WSL plugin, Python 3.11+ standard library (tomllib), Herdr 0.8+ with workspace metadata and plugin startup support. No pip, root, systemd, web server, or agent hooks. Version 0.4.0 adds on-demand LazyGit and LazyVim without extra resident processes.
+Lightweight Linux/WSL plugin, Python 3.11+ standard library (tomllib), Herdr 0.8+ with workspace metadata and plugin startup support. No pip, root, systemd, web server, or agent hooks. For optional workspace headings and automatic folding, see [Agent groups](#agent-groups-by-workspace-v060).
 
 ## Install
 
@@ -52,6 +52,67 @@ Copy [config.example.toml](config.example.toml) to config.toml in the returned d
 - Network: RX/TX rates for the selected WSL interface, independent of load. Optional ping is disabled by default. Enable with ping_enabled = true; it sends one ICMP echo to ping_target (default 1.1.1.1) every 60s with a 2s timeout. The result is appended to NET as P:23ms (or P:TO for no reply, P:N/A if unavailable). Requires Linux iputils ping; no additional Python dependencies. Ping measures reachability/RTT to the selected IP, not API latency.
 - Unavailable CPU temperature is hidden automatically. When only GPU temperature is displayed, it uses a wider `GPU TEMP` bar (up to twice bar_width within the sidebar budget). If CPU temperature is available, both temperature meters are shown as before. Other unavailable GPU/VRAM/temperature readings display N/A, not zero; show_unavailable can hide them. GPU index selects one NVIDIA GPU. Temperature scale is configurable, not a safety threshold.
 - Remove any metric from the metrics array to hide it.
+
+## Agent groups by workspace (v0.6.0)
+
+The Agents panel can show the workspace once above its agents. The number in brackets counts **all** agents in that workspace. The heading belongs to the first agent, so clicking it focuses that pane. Each visible agent keeps its own click target, status and tab.
+
+```text
+[3] asr-inference · 2 working
+  ○ codex · idle · cod
+  ◐ agy · working · gmi
+  ◐ claude · working · cc
+[2] api · 1 blocked
+  ○ codex · idle · cod
+  ● claude · blocked · cc
+```
+
+This compact example omits task titles. The supplied layout keeps them on a second line when available.
+
+| Server setting | Agents shown |
+| --- | --- |
+| `agent_groups = "off"` | Default. Leaves Herdr's view alone and starts no extra worker. |
+| `agent_groups = "grouped"` | All agents, in workspace order, with one heading per workspace. |
+| `agent_groups = "focus"` | All agents in the current workspace. Other workspaces show their first agent plus any `blocked` or unseen `done` agents. Selecting a workspace expands it automatically. |
+
+### Enable or change modes
+
+1. On the **server**, stop System Monitor and wait for the status line to say stopped. For a GitHub-managed install on Herdr 0.9.4+, run `herdr plugin update herdr-system-monitor` once the new version is on your installed ref. For a linked checkout, update the checkout instead.
+
+   ```sh
+   herdr plugin action invoke herdr-system-monitor.stop
+   herdr plugin action invoke herdr-system-monitor.status
+   herdr plugin config-dir herdr-system-monitor
+   ```
+
+2. In `config.toml` in the printed plugin directory, add or edit the **top-level** setting `agent_groups = "grouped"` or `agent_groups = "focus"`. Preserve your other settings. Start the monitor and check its status.
+
+   ```sh
+   herdr plugin action invoke herdr-system-monitor.start
+   herdr plugin action invoke herdr-system-monitor.status
+   ```
+
+3. On the **client** rendering the TUI (e.g. Mac when attached to WSL), back up `~/.config/herdr/config.toml`. Replace only `[ui.sidebar.agents]` and its `rows_by_agent` overrides with [agents.example.toml](agents.example.toml) for Herdr 0.9+. Keep the Spaces layout and keybindings. Reload the client configuration. For one line per agent, comment out the `["terminal_title_stripped"]` row.
+
+   For Herdr 0.8 or a minimal configuration, use this layout instead.
+
+   ```toml
+   [ui.sidebar.agents]
+   row_gap = 0
+   rows = [
+     ["$sys_agent_group"],
+     ["state_icon", "$harness_logo", "agent", "state_text", "tab"],
+     ["terminal_title_stripped"]
+   ]
+   ```
+
+   To keep custom colors, insert `["$sys_agent_group"]` as the first row of **each** agent layout, set `row_gap = 0`, remove the repeated `workspace` token and move `tab` up beside the state. Missing tokens such as Radar's optional `$harness_logo` disappear.
+
+Herdr supports one [agent view](https://herdr.dev/tui/docs/socket-api/#agent-view-queries) per server. If another view is active at startup, grouping reports the owner in the status action and leaves that view in place. For Radar, set its Agents panel to **Herdr** and order to **off** in Radar settings before editing the client layout. Keep the custom rows outside Radar's managed blocks. If your panel already says `grouped` with Herdr's native sorting, there is no Radar order to disable.
+
+While grouping is active the panel label is `groups` or `focus`. Herdr uses the same projection for agent navigation and mobile lists. Only the expanded desktop sidebar renders custom headings. Agent processes, notifications and workspace order are unchanged. To undo, stop the monitor, restore your previous client rows, set `agent_groups = "off"`, then start the monitor and reload the client.
+
+The worker polls `agent.list` and, when agents exist, `workspace.list` every three seconds. It groups by workspace ID, including the home workspace, and adds IDs to duplicate labels. It patches only `sys_agent_group` and `sys_agent_child` on changed panes or for a 15-second refresh. It runs inside System Monitor even with Git monitoring disabled. Stopping releases only this plugin's view and clears its metadata. If the worker disappears, the 45-second token expiry makes folded agents visible again.
 
 ## Workspace Git Monitor
 
@@ -188,3 +249,5 @@ Tests use a simulated Herdr Unix socket, fake NVIDIA data, fake sensor files, si
 Auto Fetch tests cover a real local bare remote, remote commits and unchanged local index/HEAD/working files/FETCH_HEAD, deduplication, invalid refspecs, failures, retry intervals and timeout/cancellation. Live remote credentials and WSL integration require smoke testing.
 
 GitHub monitor tests exercise local Git remote discovery, simulated gh API responses, zero counts, timeout/cancellation, repository deduplication and metadata integration. No real GitHub credentials are used in tests.
+
+Agent group tests simulate Herdr's agent and workspace lists, metadata updates, view ownership and shutdown. For a live check, open several agents across two workspaces, switch between them in focus mode, then close the first pane of one group and check that its heading transfers.

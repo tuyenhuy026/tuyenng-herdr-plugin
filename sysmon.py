@@ -22,6 +22,7 @@ import sys
 import time
 import tomllib
 
+from agentgroups import AgentGroups
 from gitmon import GitMonitor
 
 METRICS = ("clock", "cpu", "ram", "swap", "disk", "load", "net", "gpu", "vram", "temp")
@@ -59,6 +60,7 @@ class Config:
     temperature_interval_seconds: int = 30
     temperature_bar_max_c: int = 100
     show_unavailable: bool = True
+    agent_groups: str = "off"
     git_status_enabled: bool = True
     git_status_interval_seconds: int = 15
     git_status_timeout_seconds: int = 3
@@ -104,6 +106,8 @@ class Config:
                 raise ValueError(f"{name} must be a nonempty string")
         if obj.clock_style not in ("analog_calendar", "digital"):
             raise ValueError("clock_style must be analog_calendar or digital")
+        if obj.agent_groups not in ("off", "grouped", "focus"):
+            raise ValueError("agent_groups must be off, grouped or focus")
         if type(obj.git_status_enabled) is not bool:
             raise ValueError("git_status_enabled must be a boolean")
         if type(obj.git_auto_fetch) is not bool:
@@ -707,6 +711,7 @@ class State:
         self.paused = self.directory / "paused"
         self.error = self.directory / "last_error.txt"
         self.git_error = self.directory / "git_last_error.txt"
+        self.agent_error = self.directory / "agent_groups_error.txt"
 
     def diagnostic(self, message, path=None):
         # Store only the latest error, only on change; never grow a log.
@@ -772,6 +777,7 @@ def start(state, automatic=False):
                 state.paused.unlink(missing_ok=True)
             state.diagnostic(None)
             state.diagnostic(None, state.git_error)
+            state.diagnostic(None, state.agent_error)
             # Inherit the locked file descriptor. The parent returns quickly;
             # the daemon owns the kernel lock until it exits, with no pid kills.
             subprocess.Popen(
@@ -804,6 +810,9 @@ def status(state):
         try:
             cfg = Config.load(state.config_path)
             print(f"Workspace: {cfg.workspace_label} | interval: {cfg.interval_seconds}s | TTL: {cfg.ttl_ms // 1000}s")
+            print(f"Agent groups: {cfg.agent_groups}")
+            if cfg.agent_groups != "off" and state.agent_error.exists():
+                print("Agent groups diagnostic: " + state.agent_error.read_text(encoding="utf-8"))
             git_interval = f"{cfg.git_status_interval_seconds}s" if cfg.git_status_enabled else "disabled"
             print(f"Git monitor: {git_interval}")
             fetch_enabled = cfg.git_status_enabled and cfg.git_auto_fetch
@@ -822,6 +831,7 @@ def status(state):
 def run(state, fd):
     sampler = None
     git_monitor = None
+    agent_groups = None
     target = None
     terminate = False
 
@@ -836,6 +846,10 @@ def run(state, fd):
             os.nice(10)
         cfg = Config.load(state.config_path)
         sampler = Sampler(cfg)
+        if cfg.agent_groups != "off":
+            agent_groups = AgentGroups(state.socket, rpc, cfg.agent_groups,
+                                       lambda message: state.diagnostic(message, state.agent_error))
+            agent_groups.start()
         if cfg.git_status_enabled:
             git_monitor = GitMonitor(state.socket, rpc, cfg.workspace_label,
                                      cfg.git_status_interval_seconds, cfg.git_status_timeout_seconds,
@@ -884,6 +898,8 @@ def run(state, fd):
         state.diagnostic(f"Monitor stopped: {type(exc).__name__}: {exc}")
         return 1
     finally:
+        if agent_groups is not None:
+            agent_groups.close()
         if git_monitor is not None:
             git_monitor.close()
         if sampler is not None:

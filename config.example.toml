@@ -2,6 +2,9 @@
 # herdr plugin config-dir herdr-system-monitor
 interval_seconds = 10
 workspace_label = "~"
+# Optional workspace headings in Herdr's native grouped Agents panel.
+# Set to "grouped" and prepend [{ token = "$sys_agent_group", bold = true }] to the existing client rows.
+agent_groups = "off"
 # Read-only Git summary for all other open workspaces.
 git_status_enabled = true
 git_status_interval_seconds = 15

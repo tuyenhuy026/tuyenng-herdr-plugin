@@ -1,0 +1,29 @@
+[ui.sidebar.agents]
+row_gap = 1
+rows = [
+  [{ token = "$sys_agent_group", bold = true }],
+  [
+    "state_icon",
+    { token = "$harness_logo", bold = true },
+    { token = "agent", bold = true, rules = [
+      { contains = "claude", ignore_case = true, fg = "#D97757" },
+      { contains = "codex", ignore_case = true, fg = "#5DBDA7" },
+      { contains = "agy", ignore_case = true, fg = "#87A9EF" },
+      { equals = "pi", ignore_case = true, fg = "#E8B54E" },
+      { contains = "omp", ignore_case = true, fg = "#C8A4F6" }
+    ] },
+    { token = "state_text", bold = true, rules = [
+      { equals = "working", fg = "#4DBD8D" },
+      { equals = "blocked", fg = "#E5B24C" },
+      { equals = "done", fg = "#8BABE8" },
+      { equals = "idle", fg = "#9298A6", dim = true }
+    ] }
+  ],
+  [
+    { token = "terminal_title_stripped", fg = "#CDD6F4" }
+  ],
+  [
+    { token = "workspace", dim = true },
+    { token = "tab", dim = true }
+  ]
+]

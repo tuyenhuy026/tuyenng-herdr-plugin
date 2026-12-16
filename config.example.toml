@@ -2,8 +2,8 @@
 # herdr plugin config-dir herdr-system-monitor
 interval_seconds = 10
 workspace_label = "~"
-# Agents panel: off, grouped (all agents), focus (fold other workspaces).
-# Also install agents.example.toml in the Herdr client configuration.
+# Optional workspace headings in Herdr's native grouped Agents panel.
+# Set to "grouped" and prepend [{ token = "$sys_agent_group", bold = true }] to the existing client rows.
 agent_groups = "off"
 # Read-only Git summary for all other open workspaces.
 git_status_enabled = true

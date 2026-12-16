@@ -1,21 +1,29 @@
-# Herdr 0.9+ CLIENT config.toml. Replace [ui.sidebar.agents] and any
-# [ui.sidebar.agents.rows_by_agent] overrides. Keep [ui.sidebar.spaces].
-# Set agent_groups = "grouped" or "focus" in the SERVER plugin config first.
 [ui.sidebar.agents]
-row_gap = 0
+row_gap = 1
 rows = [
-  [{ token = "$sys_agent_group", fg = "#CDD6F4", bold = true, dim = false }],
+  [{ token = "$sys_agent_group", bold = true }],
   [
-    "state_icon", "$harness_logo",
+    "state_icon",
+    { token = "$harness_logo", bold = true },
     { token = "agent", bold = true, rules = [
-      { equals = "codex", fg = "#5DBDA7" },
-      { equals = "agy", fg = "#87A9EF" },
-      { equals = "claude", fg = "#D97757" },
-      { equals = "pi", fg = "#E8B54E" },
-      { equals = "omp", fg = "#C8A4F6" }
+      { contains = "claude", ignore_case = true, fg = "#D97757" },
+      { contains = "codex", ignore_case = true, fg = "#5DBDA7" },
+      { contains = "agy", ignore_case = true, fg = "#87A9EF" },
+      { equals = "pi", ignore_case = true, fg = "#E8B54E" },
+      { contains = "omp", ignore_case = true, fg = "#C8A4F6" }
     ] },
-    "state_text", "tab", "machine"
+    { token = "state_text", bold = true, rules = [
+      { equals = "working", fg = "#4DBD8D" },
+      { equals = "blocked", fg = "#E5B24C" },
+      { equals = "done", fg = "#8BABE8" },
+      { equals = "idle", fg = "#9298A6", dim = true }
+    ] }
   ],
-  # Comment out this row for one line per agent.
-  ["terminal_title_stripped"]
+  [
+    { token = "terminal_title_stripped", fg = "#CDD6F4" }
+  ],
+  [
+    { token = "workspace", dim = true },
+    { token = "tab", dim = true }
+  ]
 ]

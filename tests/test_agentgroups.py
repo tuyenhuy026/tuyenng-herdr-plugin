@@ -22,7 +22,6 @@ class FakeHerdr:
                            {"workspace_id": "w2", "label": "api"}]
         self.agents = [agent("w1", "w1:p1"), agent("w2", "w2:p1"),
                        agent("w1", "w1:p2", "working"), agent("w1", "w1:p3", "working")]
-        self.view = None
         self.calls = []
         self.failed = set()
 
@@ -44,13 +43,6 @@ class FakeHerdr:
                         else:
                             a["tokens"][key] = value
             return {}
-        if method == "agent.view.clear":
-            if self.view and self.view["source"] == params["source"]:
-                self.view = None
-            return {"active": self.view is not None, **(self.view or {})}
-        if method == "agent.view.set":
-            self.view = params
-            return {"active": True, "source": params["source"]}
         raise AssertionError(method)
 
     def reports(self):
@@ -61,38 +53,50 @@ class AgentGroupsTests(unittest.TestCase):
     def setUp(self):
         self.herdr = FakeHerdr()
         self.errors = []
-        self.monitor = ag.AgentGroups("sock", self.herdr, "grouped", self.errors.append)
+        self.monitor = ag.AgentGroups("sock", self.herdr, self.errors.append)
 
-    def test_config_defaults_and_layout(self):
+    def test_config_defaults(self):
         self.assertEqual(sysmon.Config.load(ROOT / "config.example.toml"), sysmon.Config())
         self.assertEqual(sysmon.Config().agent_groups, "off")
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "config.toml"
-            for mode in ("grouped", "focus"):
+            for mode in ("off", "grouped"):
                 path.write_text(f'agent_groups = "{mode}"\ngit_status_enabled = false')
                 self.assertEqual(sysmon.Config.load(path).agent_groups, mode)
-            for invalid in ("true", '"priority"', "0"):
+            for invalid in ("true", '"priority"', '"focus"', "0"):
                 path.write_text(f"agent_groups = {invalid}")
                 with self.assertRaisesRegex(ValueError, "agent_groups"):
                     sysmon.Config.load(path)
+
+    def test_header_preserves_three_agent_rows_and_spacing(self):
         config = tomllib.loads((ROOT / "sidebar.example.toml").read_text() +
                                "\n" + (ROOT / "agents.example.toml").read_text())
         layout = config["ui"]["sidebar"]["agents"]
-        self.assertEqual(layout["row_gap"], 0)
-        rows = layout["rows"]
-        self.assertEqual(rows[0][0]["token"], "$" + ag.HEADER)
-        self.assertNotIn("workspace", str(rows))
-        self.assertLessEqual(len(rows), 16)
-        self.assertTrue(all(0 < len(row) <= 16 for row in rows))
+        self.assertEqual(layout["row_gap"], 1)
+        header, identity, title, location = layout["rows"]
+        self.assertEqual(header, [{"token": "$" + ag.HEADER, "bold": True}])
+        icon, logo, name, state = identity
+        self.assertEqual(icon, "state_icon")
+        self.assertEqual(logo, {"token": "$harness_logo", "bold": True})
+        self.assertEqual(name["token"], "agent")
+        self.assertTrue(name["bold"] and all(r["ignore_case"] for r in name["rules"]))
+        self.assertEqual(state["token"], "state_text")
+        self.assertTrue(state["bold"])
+        self.assertEqual([r["equals"] for r in state["rules"]], ["working", "blocked", "done", "idle"])
+        self.assertEqual(title, [{"token": "terminal_title_stripped", "fg": "#CDD6F4"}])
+        self.assertEqual(location, [{"token": "workspace", "dim": True}, {"token": "tab", "dim": True}])
 
     def test_grouped_one_header_per_workspace_and_no_agent_filter(self):
         self.herdr.agents[0]["tokens"]["harness_logo"] = "C"
         self.monitor.cycle()
-        self.assertNotIn("filter", ag.agent_view("grouped"))
-        self.assertEqual(ag.agent_view("grouped")["sort"][0]["field"], "workspace_order")
+        self.assertEqual([method for method, _ in self.herdr.calls], [
+            "agent.list", "workspace.list", "pane.report_metadata", "pane.report_metadata"])
+        for report in self.herdr.reports():
+            self.assertEqual(set(report), {"source", "pane_id", "tokens", "ttl_ms"})
+            self.assertEqual(set(report["tokens"]), {ag.HEADER})
         self.assertEqual([r["pane_id"] for r in self.herdr.reports()], ["w1:p1", "w2:p1"])
         self.assertEqual(self.herdr.agents[0]["tokens"],
-                         {"harness_logo": "C", ag.HEADER: "[3] asr-inference · 2 working"})
+                         {"harness_logo": "C", ag.HEADER: "[3] asr-inference"})
         self.assertEqual(self.herdr.agents[1]["tokens"], {ag.HEADER: "[1] api"})
         self.assertFalse(self.herdr.agents[2]["tokens"])
         self.assertTrue(all(r["ttl_ms"] == ag.TTL_MS for r in self.herdr.reports()))
@@ -102,19 +106,18 @@ class AgentGroupsTests(unittest.TestCase):
         self.herdr.agents.append(agent("w3", "w3:p1"))
         self.monitor.cycle()
         names = [r["tokens"][ag.HEADER] for r in self.herdr.reports()]
-        self.assertEqual(names, ["[3] w1 asr-inference · 2 working", "[1] w2 asr-inference", "[1] w3"])
+        self.assertEqual(names, ["[3] w1 asr-inference", "[1] w2 asr-inference", "[1] w3"])
 
     def test_rename_status_change_and_header_transfer(self):
-        self.monitor.mode = "focus"
         self.monitor.cycle()
         self.herdr.workspaces[0]["label"] = "Dự án"
         old = self.herdr.agents.pop(0)
         self.herdr.agents[1]["agent_status"] = "blocked"
         self.monitor.cycle()
         self.assertEqual(self.herdr.agents[1]["tokens"],
-                         {ag.HEADER: "[2] Dự án · 1 blocked · 1 working"})
+                         {ag.HEADER: "[2] Dự án"})
         clear = self.herdr.reports()[-1]
-        self.assertEqual((clear["pane_id"], clear["tokens"]), (old["pane_id"], ag.CLEAR))
+        self.assertEqual((clear["pane_id"], clear["tokens"]), (old["pane_id"], {ag.HEADER: None}))
         self.assertNotIn("ttl_ms", clear)
         self.herdr.agents.clear()
         self.monitor.cycle()
@@ -135,46 +138,42 @@ class AgentGroupsTests(unittest.TestCase):
             self.assertEqual(self.herdr.reports()[-1]["pane_id"], "w2:p1")
         self.assertLess(ag.REFRESH * 1000, ag.TTL_MS)
 
-    def test_focus_keeps_current_workspace_leads_and_attention_visible(self):
-        self.monitor.mode = "focus"
+    def test_agent_status_cannot_hide_or_reorder_rows(self):
         self.monitor.cycle()
-        self.assertEqual([a["pane_id"] for a in self.herdr.agents if ag.CHILD in a["tokens"]],
-                         ["w1:p2", "w1:p3"])
-        self.assertEqual(ag.agent_view("focus")["filter"], {"op": "any", "filters": [
-            {"op": "eq", "field": "workspace_id", "value": {"context": "current_workspace_id"}},
-            {"op": "in", "field": "status", "values": ["blocked", "done"]},
-            {"op": "not", "filter": {"op": "exists", "field": {"token": ag.CHILD}}},
-        ]})
+        original = [a["pane_id"] for a in self.herdr.agents]
+        self.herdr.calls.clear()
+        for a, status in zip(self.herdr.agents, ("blocked", "done", "idle", "working")):
+            a["agent_status"] = status
+        self.monitor.cycle()
+        self.assertEqual([a["pane_id"] for a in self.herdr.agents], original)
+        self.assertEqual([method for method, _ in self.herdr.calls], ["agent.list", "workspace.list"])
 
-    def test_failed_leader_does_not_hide_siblings_or_block_other_workspaces(self):
-        self.monitor.mode = "focus"
+    def test_reordering_moves_header_and_preserves_other_metadata(self):
         self.monitor.cycle()
+        old = self.herdr.agents.pop(0)
+        old["tokens"]["harness_logo"] = "C"
+        self.herdr.agents.append(old)
+        self.monitor.cycle()
+        self.assertEqual(old["tokens"], {"harness_logo": "C"})
+        self.assertEqual(self.herdr.agents[1]["tokens"], {ag.HEADER: "[3] asr-inference"})
+        self.assertEqual(sum(ag.HEADER in a["tokens"] for a in self.herdr.agents), 2)
+
+    def test_failed_leader_does_not_block_other_workspaces(self):
         self.herdr.failed.add("w1:p1")
-        self.herdr.workspaces[0]["label"] = "other"
-        self.herdr.workspaces[1]["label"] = "updated"
         self.monitor.cycle()
         self.assertEqual(self.errors[-1], "pane_not_found")
-        self.assertNotIn(ag.CHILD, self.herdr.agents[2]["tokens"])
-        self.assertEqual(self.herdr.agents[1]["tokens"][ag.HEADER], "[1] updated")
+        self.assertEqual(self.herdr.agents[1]["tokens"], {ag.HEADER: "[1] api"})
         self.herdr.failed.clear()
         self.monitor.cycle()
         self.assertIsNone(self.errors[-1])
-        self.assertIn(ag.CHILD, self.herdr.agents[2]["tokens"])
-
-    def test_never_replace_foreign_view(self):
-        self.herdr.view = {"source": "plugin:radar"}
-        self.monitor.run()
-        self.assertIn("plugin:radar", self.errors[-1])
-        self.assertEqual(self.herdr.view, {"source": "plugin:radar"})
-        self.assertNotIn("agent.view.set", [method for method, _ in self.herdr.calls])
-        self.assertFalse(self.herdr.reports())
+        self.assertIn(ag.HEADER, self.herdr.agents[0]["tokens"])
 
     def test_daemon_opt_in_independent_of_git_and_clean_stop(self):
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {
             "HERDR_SOCKET_PATH": "sock", "HERDR_PLUGIN_CONFIG_DIR": d, "HERDR_PLUGIN_STATE_DIR": d,
         }):
             state = sysmon.State()
-            for mode in ("off", "focus"):
+            for mode in ("off", "grouped"):
                 self.herdr.calls.clear()
                 state.config_path.write_text(f'git_status_enabled = false\nagent_groups = "{mode}"')
                 state.paused.unlink(missing_ok=True)
@@ -185,9 +184,9 @@ class AgentGroupsTests(unittest.TestCase):
                         ready.set()
 
                 def stop_after_seed(_):
-                    if mode == "focus":
+                    if mode == "grouped":
                         self.assertTrue(ready.wait(2))
-                        self.assertEqual(self.herdr.view, ag.agent_view("focus"))
+                        self.assertIn(ag.HEADER, self.herdr.agents[0]["tokens"])
                     state.paused.touch()
 
                 with (patch.object(sysmon, "Sampler"), patch.object(sysmon, "rpc", self.herdr),
@@ -195,21 +194,16 @@ class AgentGroupsTests(unittest.TestCase):
                       patch.object(state, "diagnostic", side_effect=finished_cycle),
                       patch.object(sysmon.time, "sleep", side_effect=stop_after_seed)):
                     self.assertEqual(sysmon.run(state, sysmon.lock_fd(state.lock)), 0)
-                self.assertEqual(bool(self.herdr.calls), mode == "focus")
-                self.assertIsNone(self.herdr.view)
+                self.assertEqual(bool(self.herdr.calls), mode == "grouped")
                 self.assertTrue(all(not a["tokens"] for a in self.herdr.agents))
 
-    def test_worker_cleanup_and_source_scoped_release(self):
-        ready = threading.Event()
-        self.monitor.diagnostic = lambda _: ready.set()
-        self.monitor.start()
-        try:
-            self.assertTrue(ready.wait(2))
-            self.assertEqual(self.herdr.view, ag.agent_view("grouped"))
-            self.assertTrue(self.herdr.reports())
-            self.herdr.view = {"source": "plugin:another"}
-        finally:
-            self.monitor.close()
-        self.assertFalse(self.monitor.thread.is_alive())
-        self.assertEqual(self.herdr.view, {"source": "plugin:another"})
-        self.assertTrue(all(not a["tokens"] for a in self.herdr.agents))
+    def test_large_workspace_list_keeps_all_agents_and_one_header_per_group(self):
+        self.herdr.workspaces = [{"workspace_id": f"w{i}", "label": f"app-{i}"} for i in range(20)]
+        self.herdr.agents = [agent(f"w{i}", f"w{i}:p{j}") for i in range(20) for j in range(5)]
+        self.monitor.cycle()
+        self.assertEqual(len(self.herdr.reports()), 20)
+        self.assertEqual(len(self.herdr.agents), 100)
+        for i, a in enumerate(self.herdr.agents):
+            self.assertEqual(a["tokens"], {ag.HEADER: f"[5] app-{i // 5}"} if i % 5 == 0 else {})
+        self.assertEqual({method for method, _ in self.herdr.calls},
+                         {"workspace.list", "agent.list", "pane.report_metadata"})

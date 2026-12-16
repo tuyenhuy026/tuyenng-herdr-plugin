@@ -1,6 +1,6 @@
 # Herdr System Monitor & Developer Tools 0.6.0
 
-Lightweight Linux/WSL plugin, Python 3.11+ standard library (tomllib), Herdr 0.8+ with workspace metadata and plugin startup support. No pip, root, systemd, web server, or agent hooks. For optional workspace headings and automatic folding, see [Agent groups](#agent-groups-by-workspace-v060).
+Lightweight Linux/WSL plugin, Python 3.11+ standard library (tomllib), Herdr 0.8+ with workspace metadata and plugin startup support. No pip, root, systemd, web server, or agent hooks. For optional workspace headings, see [Agent groups](#agent-groups-by-workspace-v060).
 
 ## Install
 
@@ -55,64 +55,21 @@ Copy [config.example.toml](config.example.toml) to config.toml in the returned d
 
 ## Agent groups by workspace (v0.6.0)
 
-The Agents panel can show the workspace once above its agents. The number in brackets counts **all** agents in that workspace. The heading belongs to the first agent, so clicking it focuses that pane. Each visible agent keeps its own click target, status and tab.
+Add one heading such as `[3] asr-inference` above the first agent of each workspace. The count includes all agents there. Every agent keeps its own rows, click target, title, workspace and tab. The plugin only publishes a heading token. Herdr still handles ordering, focus, navigation and visibility.
 
-```text
-[3] asr-inference · 2 working
-  ○ codex · idle · cod
-  ◐ agy · working · gmi
-  ◐ claude · working · cc
-[2] api · 1 blocked
-  ○ codex · idle · cod
-  ● claude · blocked · cc
-```
-
-This compact example omits task titles. The supplied layout keeps them on a second line when available.
-
-| Server setting | Agents shown |
-| --- | --- |
-| `agent_groups = "off"` | Default. Leaves Herdr's view alone and starts no extra worker. |
-| `agent_groups = "grouped"` | All agents, in workspace order, with one heading per workspace. |
-| `agent_groups = "focus"` | All agents in the current workspace. Other workspaces show their first agent plus any `blocked` or unseen `done` agents. Selecting a workspace expands it automatically. |
-
-### Enable or change modes
-
-1. On the **server**, stop System Monitor and wait for the status line to say stopped. For a GitHub-managed install on Herdr 0.9.4+, run `herdr plugin update herdr-system-monitor` once the new version is on your installed ref. For a linked checkout, update the checkout instead.
-
-   ```sh
-   herdr plugin action invoke herdr-system-monitor.stop
-   herdr plugin action invoke herdr-system-monitor.status
-   herdr plugin config-dir herdr-system-monitor
-   ```
-
-2. In `config.toml` in the printed plugin directory, add or edit the **top-level** setting `agent_groups = "grouped"` or `agent_groups = "focus"`. Preserve your other settings. Start the monitor and check its status.
-
-   ```sh
-   herdr plugin action invoke herdr-system-monitor.start
-   herdr plugin action invoke herdr-system-monitor.status
-   ```
-
-3. On the **client** rendering the TUI (e.g. Mac when attached to WSL), back up `~/.config/herdr/config.toml`. Replace only `[ui.sidebar.agents]` and its `rows_by_agent` overrides with [agents.example.toml](agents.example.toml) for Herdr 0.9+. Keep the Spaces layout and keybindings. Reload the client configuration. For one line per agent, comment out the `["terminal_title_stripped"]` row.
-
-   For Herdr 0.8 or a minimal configuration, use this layout instead.
+1. Keep the Herdr client's Agents panel in its native **grouped** order. This is the default, `agent_panel_sort = "spaces"` under `[ui]`. If the panel already says `grouped`, keep that setting. Priority sorting and third-party views can interleave workspaces and separate headings from their agents.
+2. On the server, stop the monitor and wait for stopped status. Update the plugin as described above. In `config.toml` in the directory printed by `herdr plugin config-dir herdr-system-monitor`, set the top-level option `agent_groups = "grouped"`. Start the monitor again.
+3. On the client rendering the TUI, insert just this one line immediately after `rows = [` in the existing `[ui.sidebar.agents]` section. Reload the client configuration.
 
    ```toml
-   [ui.sidebar.agents]
-   row_gap = 0
-   rows = [
-     ["$sys_agent_group"],
-     ["state_icon", "$harness_logo", "agent", "state_text", "tab"],
-     ["terminal_title_stripped"]
-   ]
+   [{ token = "$sys_agent_group", bold = true }],
    ```
 
-   To keep custom colors, insert `["$sys_agent_group"]` as the first row of **each** agent layout, set `row_gap = 0`, remove the repeated `workspace` token and move `tab` up beside the state. Missing tokens such as Radar's optional `$harness_logo` disappear.
+Keep the rest of your rows, styles and `row_gap` intact. If you use `rows_by_agent` overrides, prepend the same row to each of those arrays. [agents.example.toml](agents.example.toml) shows the addition in a three-line layout with optional Radar logos and Herdr 0.9+ color rules.
 
-Herdr supports one [agent view](https://herdr.dev/tui/docs/socket-api/#agent-view-queries) per server. If another view is active at startup, grouping reports the owner in the status action and leaves that view in place. For Radar, set its Agents panel to **Herdr** and order to **off** in Radar settings before editing the client layout. Keep the custom rows outside Radar's managed blocks. If your panel already says `grouped` with Herdr's native sorting, there is no Radar order to disable.
+Herdr skips the heading row on other agents. The heading is part of the first agent's entry, so clicking it focuses that agent. Herdr indents subsequent lines of an entry by two extra columns, including that first agent's icon line. Only the expanded desktop sidebar displays custom rows.
 
-While grouping is active the panel label is `groups` or `focus`. Herdr uses the same projection for agent navigation and mobile lists. Only the expanded desktop sidebar renders custom headings. Agent processes, notifications and workspace order are unchanged. To undo, stop the monitor, restore your previous client rows, set `agent_groups = "off"`, then start the monitor and reload the client.
-
-The worker polls `agent.list` and, when agents exist, `workspace.list` every three seconds. It groups by workspace ID, including the home workspace, and adds IDs to duplicate labels. It patches only `sys_agent_group` and `sys_agent_child` on changed panes or for a 15-second refresh. It runs inside System Monitor even with Git monitoring disabled. Stopping releases only this plugin's view and clears its metadata. If the worker disappears, the 45-second token expiry makes folded agents visible again.
+Grouping is off by default. When enabled, a worker in the existing monitor reads `agent.list` and, when needed, `workspace.list` every three seconds. It groups by workspace ID, disambiguates duplicate names and updates only the `sys_agent_group` pane token. Headings refresh every 15 seconds and expire after 45 seconds. To turn headings off, set `agent_groups = "off"` and restart the monitor. The unused row disappears automatically.
 
 ## Workspace Git Monitor
 
@@ -250,4 +207,4 @@ Auto Fetch tests cover a real local bare remote, remote commits and unchanged lo
 
 GitHub monitor tests exercise local Git remote discovery, simulated gh API responses, zero counts, timeout/cancellation, repository deduplication and metadata integration. No real GitHub credentials are used in tests.
 
-Agent group tests simulate Herdr's agent and workspace lists, metadata updates, view ownership and shutdown. For a live check, open several agents across two workspaces, switch between them in focus mode, then close the first pane of one group and check that its heading transfers.
+Agent group tests cover an unchanged three-line layout with a conditional heading, duplicate workspace names, 100 agents across 20 workspaces, pane reordering, metadata cleanup and shutdown. For a live check, open multiple agents across two workspaces in grouped order, then close the first pane of a group and verify its heading transfers.

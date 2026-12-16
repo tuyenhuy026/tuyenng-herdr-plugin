@@ -106,8 +106,8 @@ class Config:
                 raise ValueError(f"{name} must be a nonempty string")
         if obj.clock_style not in ("analog_calendar", "digital"):
             raise ValueError("clock_style must be analog_calendar or digital")
-        if obj.agent_groups not in ("off", "grouped", "focus"):
-            raise ValueError("agent_groups must be off, grouped or focus")
+        if obj.agent_groups not in ("off", "grouped"):
+            raise ValueError("agent_groups must be off or grouped")
         if type(obj.git_status_enabled) is not bool:
             raise ValueError("git_status_enabled must be a boolean")
         if type(obj.git_auto_fetch) is not bool:
@@ -847,7 +847,7 @@ def run(state, fd):
         cfg = Config.load(state.config_path)
         sampler = Sampler(cfg)
         if cfg.agent_groups != "off":
-            agent_groups = AgentGroups(state.socket, rpc, cfg.agent_groups,
+            agent_groups = AgentGroups(state.socket, rpc,
                                        lambda message: state.diagnostic(message, state.agent_error))
             agent_groups.start()
         if cfg.git_status_enabled:

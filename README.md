@@ -1,4 +1,4 @@
-# Herdr System Monitor & Developer Tools 0.6.0
+# Herdr System Monitor & Developer Tools 0.6.1
 
 Lightweight Linux/WSL plugin, Python 3.11+ standard library (tomllib), Herdr 0.8+ with workspace metadata and plugin startup support. No pip, root, systemd, web server, or agent hooks. For optional workspace headings, see [Agent groups](#agent-groups-by-workspace-v060).
 
@@ -53,23 +53,29 @@ Copy [config.example.toml](config.example.toml) to config.toml in the returned d
 - Unavailable CPU temperature is hidden automatically. When only GPU temperature is displayed, it uses a wider `GPU TEMP` bar (up to twice bar_width within the sidebar budget). If CPU temperature is available, both temperature meters are shown as before. Other unavailable GPU/VRAM/temperature readings display N/A, not zero; show_unavailable can hide them. GPU index selects one NVIDIA GPU. Temperature scale is configurable, not a safety threshold.
 - Remove any metric from the metrics array to hide it.
 
-## Agent groups by workspace (v0.6.0)
+## Agent groups by workspace (v0.6.1)
 
-Add one heading such as `[3] asr-inference` above the first agent of each workspace. The count includes all agents there. Every agent keeps its own rows, click target, title, workspace and tab. The plugin only publishes a heading token. Herdr still handles ordering, focus, navigation and visibility.
+Add one heading such as `[3] asr-inference` above the first agent of each workspace. The count includes all agents there. Every agent keeps its own rows, click target, title, workspace and tab. Herdr still handles ordering, focus, navigation and visibility.
 
 1. Keep the Herdr client's Agents panel in its native **grouped** order. This is the default, `agent_panel_sort = "spaces"` under `[ui]`. If the panel already says `grouped`, keep that setting. Priority sorting and third-party views can interleave workspaces and separate headings from their agents.
 2. On the server, stop the monitor and wait for stopped status. Update the plugin as described above. In `config.toml` in the directory printed by `herdr plugin config-dir herdr-system-monitor`, set the top-level option `agent_groups = "grouped"`. Start the monitor again.
-3. On the client rendering the TUI, insert just this one line immediately after `rows = [` in the existing `[ui.sidebar.agents]` section. Reload the client configuration.
+3. On the client rendering the TUI, set `row_gap = 0` under `[ui.sidebar.agents]`. Replace the v0.6.0 heading row (or insert the following row at the start of the array for a first installation). Append the gap row after the existing last row.
 
    ```toml
-   [{ token = "$sys_agent_group", bold = true }],
+   [{ token = "$sys_agent_group", bold = true }, "$sys_agent_indent"],
    ```
 
-Keep the rest of your rows, styles and `row_gap` intact. If you use `rows_by_agent` overrides, prepend the same row to each of those arrays. [agents.example.toml](agents.example.toml) shows the addition in a three-line layout with optional Radar logos and Herdr 0.9+ color rules.
+   ```toml
+   ["$sys_agent_gap"]
+   ```
 
-Herdr skips the heading row on other agents. The heading is part of the first agent's entry, so clicking it focuses that agent. Herdr indents subsequent lines of an entry by two extra columns, including that first agent's icon line. Only the expanded desktop sidebar displays custom rows.
+   Keep the rest of your rows and styles intact, including all original status, logo, title and location tokens. If you use `rows_by_agent` overrides, apply the same first and last rows to each of those arrays. Reload the client configuration.
 
-Grouping is off by default. When enabled, a worker in the existing monitor reads `agent.list` and, when needed, `workspace.list` every three seconds. It groups by workspace ID, disambiguates duplicate names and updates only the `sys_agent_group` pane token. Headings refresh every 15 seconds and expire after 45 seconds. To turn headings off, set `agent_groups = "off"` and restart the monitor. The unused row disappears automatically.
+[agents.example.toml](agents.example.toml) shows the complete layout with optional Radar logos and Herdr 0.9+ color rules.
+
+Herdr indents its first resolved row by one column and subsequent rows by three. In v0.6.0 the heading made only the first agent in each group use the deeper indent. v0.6.1 reserves a blank first row for subsequent agents, and a blank separator after each group except the last. The extra rows use zero-width spaces so every agent's identity row is aligned and one blank line separates adjacent entries. They replace native row gaps, which is why the example sets `row_gap = 0`. The old layout still displays headings if you have not yet updated the client; the alignment fix requires both new layout tokens. These are presentation-only. Clicking a heading still focuses the first agent, and custom rows do not provide a separate expand/collapse click target. Only the expanded desktop sidebar displays custom rows.
+
+Grouping is off by default. When enabled, a worker in the existing monitor reads `agent.list` and, when needed, `workspace.list` every three seconds. It groups by workspace ID, disambiguates duplicate names and updates only the `sys_agent_group`, `sys_agent_indent` and `sys_agent_gap` pane tokens. Tokens refresh every 15 seconds and expire after 45 seconds. To disable headings, set `agent_groups = "off"` and restart the monitor. Restore `row_gap = 1` (or your original gap) in the client config for normal native spacing.
 
 ## Workspace Git Monitor
 

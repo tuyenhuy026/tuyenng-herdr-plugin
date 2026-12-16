@@ -72,9 +72,10 @@ class AgentGroupsTests(unittest.TestCase):
         config = tomllib.loads((ROOT / "sidebar.example.toml").read_text() +
                                "\n" + (ROOT / "agents.example.toml").read_text())
         layout = config["ui"]["sidebar"]["agents"]
-        self.assertEqual(layout["row_gap"], 1)
-        header, identity, title, location = layout["rows"]
-        self.assertEqual(header, [{"token": "$" + ag.HEADER, "bold": True}])
+        self.assertEqual(layout["row_gap"], 0)
+        header, identity, title, location, gap = layout["rows"]
+        self.assertEqual(header, [{"token": "$" + ag.HEADER, "bold": True}, "$" + ag.INDENT])
+        self.assertEqual(gap, ["$" + ag.GAP])
         icon, logo, name, state = identity
         self.assertEqual(icon, "state_icon")
         self.assertEqual(logo, {"token": "$harness_logo", "bold": True})
@@ -90,22 +91,23 @@ class AgentGroupsTests(unittest.TestCase):
         self.herdr.agents[0]["tokens"]["harness_logo"] = "C"
         self.monitor.cycle()
         self.assertEqual([method for method, _ in self.herdr.calls], [
-            "agent.list", "workspace.list", "pane.report_metadata", "pane.report_metadata"])
+            "agent.list", "workspace.list", *["pane.report_metadata"] * 4])
         for report in self.herdr.reports():
             self.assertEqual(set(report), {"source", "pane_id", "tokens", "ttl_ms"})
-            self.assertEqual(set(report["tokens"]), {ag.HEADER})
-        self.assertEqual([r["pane_id"] for r in self.herdr.reports()], ["w1:p1", "w2:p1"])
+            self.assertEqual(set(report["tokens"]), set(ag.KEYS))
+        self.assertEqual([r["pane_id"] for r in self.herdr.reports()], ["w1:p1", "w2:p1", "w1:p2", "w1:p3"])
         self.assertEqual(self.herdr.agents[0]["tokens"],
                          {"harness_logo": "C", ag.HEADER: "[3] asr-inference"})
         self.assertEqual(self.herdr.agents[1]["tokens"], {ag.HEADER: "[1] api"})
-        self.assertFalse(self.herdr.agents[2]["tokens"])
+        self.assertEqual(self.herdr.agents[2]["tokens"], {ag.INDENT: ag.BLANK})
+        self.assertEqual(self.herdr.agents[3]["tokens"], {ag.INDENT: ag.BLANK, ag.GAP: ag.BLANK})
         self.assertTrue(all(r["ttl_ms"] == ag.TTL_MS for r in self.herdr.reports()))
 
     def test_distinct_ids_even_with_duplicate_labels_and_missing_workspace(self):
         self.herdr.workspaces[1]["label"] = "asr-inference"
         self.herdr.agents.append(agent("w3", "w3:p1"))
         self.monitor.cycle()
-        names = [r["tokens"][ag.HEADER] for r in self.herdr.reports()]
+        names = [r["tokens"][ag.HEADER] for r in self.herdr.reports() if r["tokens"][ag.HEADER]]
         self.assertEqual(names, ["[3] w1 asr-inference", "[1] w2 asr-inference", "[1] w3"])
 
     def test_rename_status_change_and_header_transfer(self):
@@ -117,7 +119,7 @@ class AgentGroupsTests(unittest.TestCase):
         self.assertEqual(self.herdr.agents[1]["tokens"],
                          {ag.HEADER: "[2] Dự án"})
         clear = self.herdr.reports()[-1]
-        self.assertEqual((clear["pane_id"], clear["tokens"]), (old["pane_id"], {ag.HEADER: None}))
+        self.assertEqual((clear["pane_id"], clear["tokens"]), (old["pane_id"], ag.CLEAR))
         self.assertNotIn("ttl_ms", clear)
         self.herdr.agents.clear()
         self.monitor.cycle()
@@ -129,13 +131,13 @@ class AgentGroupsTests(unittest.TestCase):
             self.monitor.cycle()
             self.assertEqual(len(self.herdr.reports()[1]["tokens"][ag.HEADER]), 80)
             self.monitor.cycle()
-            self.assertEqual(len(self.herdr.reports()), 2)
+            self.assertEqual(len(self.herdr.reports()), 4)
             self.herdr.agents[0]["tokens"].clear()
             self.monitor.cycle()
-            self.assertEqual(len(self.herdr.reports()), 3)
+            self.assertEqual(len(self.herdr.reports()), 5)
             self.monitor.cycle()
-            self.assertEqual(len(self.herdr.reports()), 4)
-            self.assertEqual(self.herdr.reports()[-1]["pane_id"], "w2:p1")
+            self.assertEqual(len(self.herdr.reports()), 8)
+            self.assertEqual([r["pane_id"] for r in self.herdr.reports()[-3:]], ["w2:p1", "w1:p2", "w1:p3"])
         self.assertLess(ag.REFRESH * 1000, ag.TTL_MS)
 
     def test_agent_status_cannot_hide_or_reorder_rows(self):
@@ -154,7 +156,7 @@ class AgentGroupsTests(unittest.TestCase):
         old["tokens"]["harness_logo"] = "C"
         self.herdr.agents.append(old)
         self.monitor.cycle()
-        self.assertEqual(old["tokens"], {"harness_logo": "C"})
+        self.assertEqual(old["tokens"], {"harness_logo": "C", ag.INDENT: ag.BLANK})
         self.assertEqual(self.herdr.agents[1]["tokens"], {ag.HEADER: "[3] asr-inference"})
         self.assertEqual(sum(ag.HEADER in a["tokens"] for a in self.herdr.agents), 2)
 
@@ -201,9 +203,54 @@ class AgentGroupsTests(unittest.TestCase):
         self.herdr.workspaces = [{"workspace_id": f"w{i}", "label": f"app-{i}"} for i in range(20)]
         self.herdr.agents = [agent(f"w{i}", f"w{i}:p{j}") for i in range(20) for j in range(5)]
         self.monitor.cycle()
-        self.assertEqual(len(self.herdr.reports()), 20)
+        self.assertEqual(len(self.herdr.reports()), 100)
         self.assertEqual(len(self.herdr.agents), 100)
         for i, a in enumerate(self.herdr.agents):
-            self.assertEqual(a["tokens"], {ag.HEADER: f"[5] app-{i // 5}"} if i % 5 == 0 else {})
+            expected = {ag.HEADER: f"[5] app-{i // 5}"} if i % 5 == 0 else {ag.INDENT: ag.BLANK}
+            if i % 5 == 4 and i < 99:
+                expected[ag.GAP] = ag.BLANK
+            self.assertEqual(a["tokens"], expected)
         self.assertEqual({method for method, _ in self.herdr.calls},
                          {"workspace.list", "agent.list", "pane.report_metadata"})
+
+    def test_native_row_alignment_and_spacing(self):
+        # Model the TUI contract: unresolved rows disappear, every first
+        # resolved row starts at column 1 and subsequent rows at column 3.
+        # Use a 2+2 workspace example, including the user's original layout.
+        layout = tomllib.loads((ROOT / "agents.example.toml").read_text())["ui"]["sidebar"]["agents"]
+        self.herdr.agents = [agent("w1", "w1:p1"), agent("w1", "w1:p2"),
+                             agent("w2", "w2:p1"), agent("w2", "w2:p2")]
+        self.monitor.cycle()
+        lines = []
+        for a in self.herdr.agents:
+            # Native built-ins are represented by their token name here so
+            # the assertions concern row existence, order and indentation.
+            tokens = dict(a["tokens"], harness_logo="logo")
+            resolved = []
+            for row in layout["rows"]:
+                values = []
+                for entry in row:
+                    name = entry["token"] if isinstance(entry, dict) else entry
+                    value = tokens.get(name[1:]) if name.startswith("$") else name
+                    if value is not None:
+                        values.append(value)
+                if values:
+                    resolved.append(" · ".join(values))
+            for index, value in enumerate(resolved):
+                lines.append((" " * (1 if index == 0 else 3) + value.replace(ag.BLANK, "")).rstrip())
+        self.assertEqual([line for line in lines if "state_icon" in line],
+                         ["   state_icon · logo · agent · state_text"] * 4)
+        self.assertEqual([i for i, line in enumerate(lines) if not line], [4, 8, 13])
+        self.assertEqual(lines[0], " [2] asr-inference")
+        self.assertEqual(lines[9], " [2] api")
+        self.assertEqual(len(lines), 17)  # 12 content rows, 2 headings, 3 gaps
+
+    def test_group_boundary_changes_clear_old_gap(self):
+        self.herdr.agents = [agent("w1", "w1:p1"), agent("w2", "w2:p1")]
+        self.monitor.cycle()
+        self.assertIn(ag.GAP, self.herdr.agents[0]["tokens"])
+        self.assertNotIn(ag.GAP, self.herdr.agents[1]["tokens"])
+        self.herdr.agents.reverse()
+        self.monitor.cycle()
+        self.assertIn(ag.GAP, self.herdr.agents[0]["tokens"])
+        self.assertNotIn(ag.GAP, self.herdr.agents[1]["tokens"])

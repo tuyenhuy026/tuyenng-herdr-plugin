@@ -1,7 +1,7 @@
 [ui.sidebar.agents]
-row_gap = 1
+row_gap = 0
 rows = [
-  [{ token = "$sys_agent_group", bold = true }],
+  [{ token = "$sys_agent_group", bold = true }, "$sys_agent_indent"],
   [
     "state_icon",
     { token = "$harness_logo", bold = true },
@@ -25,5 +25,6 @@ rows = [
   [
     { token = "workspace", dim = true },
     { token = "tab", dim = true }
-  ]
+  ],
+  ["$sys_agent_gap"]
 ]
